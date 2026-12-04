@@ -4,6 +4,7 @@ import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdenti
 import { req, parseDump, Fn } from './core/sysex';
 import { patchName, type Patch } from './core/model';
 import { SPEC } from './core/spec';
+import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -26,6 +27,9 @@ export default function App() {
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState<BackupStepProgress[]>([]);
+  const [backup, setBackup] = useState<BackupResult | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
 
   const say = (text: string, kind: LogEntry['kind'] = 'info') =>
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
@@ -121,6 +125,43 @@ export default function App() {
     }
   };
 
+
+  const backupAll = async () => {
+    if (!identity) return;
+    if (!openPorts()) return;
+    setBackingUp(true);
+    setBackup(null);
+    setSteps([]);
+    say('starting full backup (bulk requests — hardware-validated path)', 'tx');
+    try {
+      const result = await runBackup(link, identity.channel, (p) => {
+        setSteps((s) => {
+          const next = [...s];
+          next[p.index] = p;
+          return next;
+        });
+        if (p.state === 'done') say(`${p.step}: ${p.objects} objects, ${p.bytes} bytes`, 'ok');
+        if (p.state === 'failed') say(`${p.step}: FAILED — ${p.error}`, 'err');
+      });
+      setBackup(result);
+      say(`backup complete: ${result.syx.length} bytes`, 'ok');
+    } catch (e) {
+      say(`backup failed: ${(e as Error).message}`, 'err');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const downloadBackup = () => {
+    if (!backup) return;
+    const blob = new Blob([backup.syx.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `microx-backup-${new Date().toISOString().slice(0, 10)}.syx`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
   useEffect(() => () => link.close(), [link]);
 
   if (stage === 'unsupported') {
@@ -168,6 +209,7 @@ export default function App() {
           <div className="row">
             <button disabled={busy} onClick={probeModeState}>Mode & state</button>
             <button disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
+            <button disabled={busy || backingUp} onClick={backupAll}>{backingUp ? "Backing up…" : "Full backup (.syx)"}</button>
           </div>
         </section>
       )}
@@ -179,6 +221,25 @@ export default function App() {
           <h3>Current program: “{patchName(program)}”</h3>
           <p className="dim">{program.data.length} bytes — first 64:</p>
           <code>{hex(program.data)}</code>
+        </section>
+      )}
+
+
+      {steps.length > 0 && (
+        <section className="card">
+          <h3>Backup</h3>
+          {steps.map((s, i) => s && (
+            <div key={i} className={`line ${s.state === 'done' ? 'ok' : s.state === 'failed' ? 'err' : 'info'}`}>
+              {s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : '…'} {s.step}
+              {s.state === 'done' && <span className="dim"> — {s.objects} objects, {s.bytes} bytes</span>}
+              {s.state === 'failed' && <span> — {s.error}</span>}
+            </div>
+          ))}
+          {backup && (
+            <div className="row" style={{ marginTop: 8 }}>
+              <button onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>
+            </div>
+          )}
         </section>
       )}
 
