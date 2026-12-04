@@ -127,7 +127,8 @@ The suspected TABLE 1 synthesis-ID mapping bug was a false trail. Hardware valid
    3=ProgEdit, 4=Multi, 6=Global) — the synth reports what mode it's in even with a dead screen.
    Invaluable for blind units.
 
-**Work plan / pendings: `docs/BACKLOG.md`** (prioritized, includes the arp-pattern
+**Work plan / pendings: `docs/BACKLOG.md`** (§5 has the confirmed UI direction:
+both classic+modern modes, physical-microX aesthetics black/white, themeable screen/knobs) (prioritized, includes the arp-pattern
 sequencer feasibility analysis and the PERF-CC sidebar/reset idea).
 
 ## Repo layout
