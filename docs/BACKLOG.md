@@ -70,3 +70,38 @@ Func `6D` ARPEGGIO PATTERN PARAMETER CHANGE edita step/tone/param en vivo.
 - Grabador de gestos: capturar movimientos de knobs (CC) y exportarlos/repetirlos
 - Comparador de patches (diff A/B entre edit buffer y backup)
 - Los videos que el usuario va a grabar alimentan el copy/UX del onboarding
+
+## 5. Visión UI grande (del usuario, dic 5) — los dos modos
+
+Material de referencia: `~/microX-lab/screens/VID_20261205_*.mp4` (3 videos, ~9 min,
+1080p landscape, CON AUDIO COMENTADO por el usuario — transcribir/escuchar es parte del
+análisis). Frames pre-extraídos en `~/microX-lab/screens/frames/` (grillas 3x3 cada 30s +
+audio wav 16k mono por video). Uno de los videos enfoca solo la pantalla para detalles.
+
+### Modo CLÁSICO — réplica de la pantalla del device
+- Replica del LCD original del microX/X50 siempre visible en el TOP de la app
+- Debajo, navegación por los menús/páginas reales del device con scroll — entrar y moverse
+  "como si estuvieras en el aparato" para cambiar params
+- Ideal para quien conoce el panel y para unidades sin pantalla: la web ES el LCD
+- Requiere mapear la estructura de páginas/tabs real (Operation Guide) a rutas de la UI
+
+### Modo MODERNO — modular configurable
+- Todo dispuesto de forma cómoda, separado en MÓDULOS (osc, filter, amp, fx, arp, perfcc…)
+- El usuario arma su layout: drag-and-drop de módulos en cuadrícula, o config de
+  distribución desde un mapa en settings; persistir layout en localStorage
+- Controles: knobs lindos estilo Korg donde el espacio importa (se gana espacio vs barras),
+  sliders donde sirvan; knobs con drag vertical rápido + horizontal fino/lento
+  (o el esquema que resulte mejor en testing)
+- on/off → switches; opciones tipo checkbox de los videos → botones de encendido/apagado
+- Estética Korg, idealmente del microX/X50 (colores, tipografía de panel, look de los knobs)
+- PERF CC sidebar vertical derecha integrada como módulo más
+
+### Organización del trabajo nocturno propuesta
+1. Primero: análisis completo de los 3 videos (frames + audio) → inventario de páginas,
+   controles y flujos reales del device → alimenta modo clásico y copy de info buttons
+2. Segundo: sistema de diseño base (tokens Korg, componente Knob, Switch, ModuleCard,
+   grid de layout con persistencia) — es el cimiento de ambos modos
+3. Tercero: migrar ProgramEditor actual a módulos + PERF CC como módulo sidebar
+4. Cuarto: modo clásico (mapa de páginas + réplica LCD)
+5. Agentes: paralelizable en (a) análisis de videos/inventario, (b) design system + knobs,
+   (c) arp viewer offline — son independientes; integración en una pasada final
