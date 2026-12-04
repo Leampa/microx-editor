@@ -65,6 +65,9 @@ export default function App() {
   const openPorts = (): boolean => {
     try {
       link.open(inId, outId);
+      link.onMessage((data) => {
+        if (data.length >= 5 && data[4] === 0x24) say('⚠ synth REJECTED a message (NAC) — it is probably not in EDIT mode; re-open or refresh the editor', 'err');
+      });
       return true;
     } catch (e) {
       say(`cannot open ports: ${(e as Error).message}`, 'err');
@@ -157,7 +160,7 @@ export default function App() {
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
-      openPatchInEditor(p);
+      openPatchInEditor(p); // also re-sends the ProgEdit mode change — the synth drops to Play on patch change
       say(`editor refreshed from synth: "${patchName(p)}"`, 'ok');
     } catch (e) {
       say(`refresh failed: ${(e as Error).message}`, 'err');
