@@ -32,12 +32,14 @@ console.log(`PAN before: ${before}`);
 
 for (const mode of [Mode.ProgEdit] as const) {
   const target = before === 0 ? 100 : 0;
-  probe([parameterChange(0, mode, 0x30, 0x02, target)]);
+  // TABLE 1 lists PAN as hex 1E,02. 0x30 was a stale harness typo (decimal 48),
+  // which the synth correctly rejects as non-existent.
+  probe([parameterChange(0, mode, 0x1e, 0x02, target)]);
   const after = dumpPan();
   console.log(`mode ${mode === Mode.ProgEdit ? 'ProgEdit' : 'ProgPlay'}: wrote ${target}, read back ${after} — ${after === target ? 'WRITE CONFIRMED ✓' : 'no effect'}`);
   if (after === target) {
     // restore original value in the same mode
-    probe([parameterChange(0, mode, 0x30, 0x02, before)]);
+    probe([parameterChange(0, mode, 0x1e, 0x02, before)]);
     console.log(`restored to ${before}: readback ${dumpPan()}`);
     break;
   }

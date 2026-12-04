@@ -7,11 +7,12 @@ import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
 import { attachLiveTransmit } from './midi/transmit';
+import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import ProgramEditor from './ui/ProgramEditor';
 import Librarian from './ui/Librarian';
 import TestPanel from './ui/TestPanel';
 import type { Patch as LibPatch } from './core/model';
-import { Mode, modeChange } from './core/sysex';
+import { Mode } from './core/sysex';
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -104,6 +105,7 @@ export default function App() {
       const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000);
       setModeState(reply);
       say(`RX mode & state: ${hex(reply)}`, 'rx');
+      say(`current mode: ${modeLabel(modeFromState(reply))}`, 'info');
     } catch (e) {
       say(`mode/state failed: ${(e as Error).message}`, 'err');
     } finally {
@@ -138,18 +140,27 @@ export default function App() {
 
 
 
-  const openPatchInEditor = (p: LibPatch) => {
+  const openPatchInEditor = async (p: LibPatch) => {
     const ed = new PatchEditor(p);
+    let live = false;
     if (identity) {
-      // hardware-validated: parameter changes are NAC'd unless the synth is in the matching EDIT mode
-      try {
-        link.send(modeChange(identity.channel, Mode.ProgEdit));
-        say('synth → PROG EDIT mode (required for live edits)', 'tx');
-      } catch { /* port closed */ }
-      attachLiveTransmit(ed, link, identity.channel, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+      // Hardware-validated: func 41 writes are NAC'd unless the synth is truly in the
+      // matching EDIT mode. ACK alone is not proof — ensureProgEdit re-reads MODE & STATE.
+      say('checking synth mode before enabling live edit…', 'info');
+      const result = await ensureProgEdit(link, identity.channel);
+      if (result.ok) {
+        live = true;
+        say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`}`, 'ok');
+        attachLiveTransmit(ed, link, identity.channel, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+      } else {
+        say(
+          `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
+          'err',
+        );
+      }
     }
     setEditor(ed);
-    say(`editor open — edits ${identity ? 'transmit live to the edit buffer' : 'are local (no synth connected)'}`, 'info');
+    say(`editor open — edits ${live ? 'transmit live to the edit buffer' : identity ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
   };
 
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
@@ -161,7 +172,7 @@ export default function App() {
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
-      openPatchInEditor(p); // also re-sends the ProgEdit mode change — the synth drops to Play on patch change
+      await openPatchInEditor(p); // verifies/re-enters ProgEdit — the synth drops to Play on patch change
       say(`editor refreshed from synth: "${patchName(p)}"`, 'ok');
     } catch (e) {
       say(`refresh failed: ${(e as Error).message}`, 'err');

@@ -28,20 +28,42 @@ We validated it against real hardware and fixed device-awareness for microX (see
 and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/x50-editor/docs/x50-midiimp.txt`
 (covers BOTH X50 and microX — annotated per-device inside).
 
-## OPEN ISSUE — parameter-change ID mapping (the big one, found 2026-12-04 evening)
+## RESOLVED — parameter-change IDs and live edit mode (2026-12-04 night)
 
-Live editing PARTIALLY works. Byte-level hardware validation shows:
-- IFX-region params (e.g. post-IFX PAN byte 36, table hex ID 1E,02) write correctly — byte-exact verified.
-- Synthesis params (filter cutoff byte 198 ID 07,00, amp level byte 250 ID 11,00) are **NAC'd** — byte never changes.
-- Spec clue not yet exploited: the official doc lists **TABLE 5 "Parameter No. at COMBINATION PLAY mode"** and
-  **TABLE 6 "Parameter No. at PROGRAM PLAY mode"** — parameter-change IDs are MODE-DEPENDENT and the para
-  column of TABLE 1 (what upstream spec.json extracted) apparently only covers FX/common regions.
-- NEXT STEP: parse TABLES 5/6 (and check 9) from x50-midiimp.txt, correct the spec.json para mapping
-  (or add per-mode tables), revalidate with tools/hw/tf.ts. Harness exists — validation takes minutes.
-- Also confirmed: synth drops from EDIT to PLAY mode whenever the patch is changed on the unit —
-  must re-send modeChange before editing (app already does on open/refresh).
+The suspected TABLE 1 synthesis-ID mapping bug was a false trail. Hardware validation now shows:
+
+- TABLE 1 `para` values in `spec.json` are correct for synthesis parameters:
+  - post-IFX PAN byte 36 = hex `1E,02` (`[30,2]` decimal in spec.json)
+  - OSC1 filter resonance byte 192 = hex `06,02`
+  - OSC1 filter cutoff byte 198 = hex `07,00`
+  - OSC1 filter EG intensity byte 204 = hex `07,06` (signed)
+  - OSC1 amp level byte 250 = hex `0B,00` (`[11,0]` decimal)
+- TABLES 5/6 are **not** synthesis maps. They only cover play/performance parameters and arpeggio/control
+  parameters. Do not use them to rewrite TABLE 1 synthesis IDs.
+- `encodeValue` is correct. Although *19's diagram is confusing, negative values use a sign-extended
+  13-bit two's-complement payload split 7/7. Hardware proof: writing `-10` to byte 204 stores raw `0xF6`.
+- The old `tools/hw/test-write.ts` used `0x30` for PAN, but PAN is hex `0x1e` (= decimal 30). That harness
+  typo explained the apparent contradiction; `tw.ts` had used the correct `0x1e` all along. Fixed.
+- Real blocker observed: MODE CHANGE can be ACKed while MODE & STATE still reports PLAY if the panel/UI
+  is in a stale or modal state. ACK is not proof of edit mode. The app now verifies with MODE & STATE
+  (`src/midi/mode.ts`) before attaching live transmit, with retries and blind-panel instructions.
+- Physical blind-panel fallback: press PROGRAM [A], then hold MENU/OK and press PAGE+ once. PAGE+ alone
+  only moves through tabs of `0: Play`; MENU/OK+PAGE+ moves to page `1: Ed–Basic`.
+- Current hardware validation (`npx tsx tools/hw/tf.ts`) first forces a verified PLAY→EDIT transition,
+  then writes/restores 10 representative parameters byte-exactly with zero NACs (see below).
+- **Multi-byte fields carry ONE `para` across the MSB/LSB rows** — the upstream extraction left them
+  unmapped. Fixed in `spec.json` (errata entry) and validated on hardware byte-exactly:
+  - RIFF NO. bytes 58/59 = hex `00,17` → `[0,23]`
+  - OSC1 HI SAMPLE NO. bytes 134/135 = hex `02,01` → `[2,1]`; LOW SAMPLE = `02,06` → `[2,6]`
+  - OSC1 TUNE bytes 168/169 = hex `05,02` → `[5,2]` (signed, e.g. −100 stores raw 65436 = 0xFF9C)
+  - OSC2 equivalents add 0x0D to the idMSB: HI/LOW SAMPLE `[15,1]`/`[15,6]`, TUNE `[18,2]`
+  The parameter-change value is the natural integer (not the split MSB/LSB bytes); `encodeValue`'s
+  14-bit range covers all of them. After this fix, the ONLY editable program field without a `para`
+  is CATEGORY byte 110 (`----` in TABLE 1 — truly not editable via func 41).
 - Voice behavior note: SysEx edits apply to NEWLY triggered notes only; sounding voices keep their
   snapshot. Normal HI-engine behavior, same as Korg's original editor.
+- Known UI limitation (not blocking live edit): HI/LOW SAMPLE `ui.max` is 469 (the X50 range);
+  microX allows 641. The width check still permits writing 470-641 programmatically.
 
 ## Hardware-validated facts (real microX, fw 1.0.0, USB-MIDI — do not rediscover)
 
@@ -56,15 +78,17 @@ Live editing PARTIALLY works. Byte-level hardware validation shows:
    truncate silently. Back-to-back bulk requests are occasionally dropped — retry after ~2.5 s pause.
 6. Validated exact object counts: programs 640, combis 384, multis 128, drumkits 40, arps 251, ext.control 64.
    Full backup = 1,025,695 bytes. The browser capture is byte-identical to the native CLI capture (MD5-verified).
-7. Write direction VALIDATED on hardware: parameter changes (func 41) work — PAN written to 100 and
-   read back byte-exact (tools/hw/tw.ts). CRITICAL: parameter changes are NAC'd (func 24) unless the
-   synth is in the matching EDIT mode — send Mode Change to ProgEdit (4E 03) before editing programs.
-   The app does this automatically when opening the editor. IDs in spec.json `para` are decimal
-   translations of the hex pairs in the official tables (PAN = table hex 1E,02 = para [30,2] —
-   send the decimal values raw as the ID bytes). Value encoding is the plain 7/7 split
-   (upstream encodeValue is correct; the spec's bit diagram is confusing but equivalent).
-8. Mode & State (func 42) reply byte 5 = current mode (0=CombiPlay, 2=ProgPlay, ...) — the synth
-   reports what mode it's in even with a dead screen. Invaluable for blind units.
+7. Write direction VALIDATED on hardware: parameter changes (func 41) work byte-exactly for PAN,
+   RIFF/sample/tune multi-byte fields (incl. signed negative tune), resonance, cutoff, signed
+   filter-EG intensity and amp level (`tools/hw/tf.ts`). CRITICAL: parameter
+   changes are NAC'd (func 24) unless the synth is in the matching EDIT mode — send Mode Change to
+   ProgEdit (4E 03), then VERIFY with Mode & State; ACK alone is not sufficient. IDs in spec.json `para`
+   are decimal translations of the hex pairs in the official tables (PAN = table hex 1E,02 = para
+   [30,2] — send the decimal values raw as the ID bytes). Value encoding is the sign-extended 13-bit
+   two's-complement payload split 7/7 (upstream `encodeValue` is correct).
+8. Mode & State (func 42) reply byte 5 = current mode (0=CombiPlay, 1=CombiEdit, 2=ProgPlay,
+   3=ProgEdit, 4=Multi, 6=Global) — the synth reports what mode it's in even with a dead screen.
+   Invaluable for blind units.
 
 ## Repo layout
 
@@ -72,7 +96,7 @@ Live editing PARTIALLY works. Byte-level hardware validation shows:
 src/core/       platform-free TS core (ported from x50-editor, MIT): sysex codec, patch model,
                 PatchEditor w/ undo-redo, effects defs, spec.json-driven tables, validation
 src/midi/       Web MIDI layer: link.ts (ports), session.ts (backup capture, SysexAssembler),
-                transmit.ts (live parameter-change forwarding)
+                mode.ts (verified mode changes), transmit.ts (live parameter-change forwarding)
 src/ui/         editor UI components (M3, in progress)
 src/App.tsx     probe/backup app shell — will become the main shell
 tools/mac/      sxprobe: native CoreMIDI SysEx CLI (Swift) — the autonomous hardware-test path.
@@ -89,6 +113,7 @@ CONTEXT.md      this file
 ```bash
 npm run dev          # vite dev server (localhost:5173) — use Chrome/Edge/Firefox, NOT Safari
 npm run build        # typecheck + build
+npx tsx tools/hw/tf.ts            # RAM-only live-edit validation; restores all original bytes
 npx tsx tools/hw/backup-full.ts   # full hardware backup validation (synth must be connected)
 xcrun swiftc -o tools/mac/sxprobe tools/mac/sxprobe.swift -framework CoreMIDI -framework CoreFoundation  # rebuild CLI
 ```
