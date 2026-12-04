@@ -24,7 +24,15 @@ edición en vivo potente para cualquier usuario.
 - [ ] Pulir ProgramEditor: agrupación por páginas del synth, controles compactos,
   nombres cortos, navegación por teclado.
 
-## 2. Arp pattern sequencer — feature grande (factible, confirmado)
+## 2. Arp pattern sequencer — FEATURE DE ALCANCE IMPORTANTÍSIMO (prioridad del usuario)
+
+Confirmado por el usuario (dic 5): este es un feature central del proyecto, no un extra.
+Debe ser parte del modo MODERNO como módulo propio, y si es viable también incluirse en el
+modo clásico. Libertad total de propuestas y mejoras de diseño: inspirarse en grooveboxes,
+MPC, electribes, apps modernas de sequencer — el objetivo es que componer/editar arps sea
+una experiencia musical directa, no una tabla de números. Ideas semilla: grilla con zoom
+por step, edición de velocity/gate por arrastre, preview audible inmediato, copiar/pegar
+steps, nombres de notas reales, visualización del tone bitmask como filas de piano-roll.
 
 La idea del usuario (pads 4×4 + sequencer de fila/columna) **es implementable** con la
 tabla oficial. Estructura real de un pattern (TABLE 8, 320 bytes, 251 patterns en backup):
