@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react';
+import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
+import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
+import { req, parseDump, Fn } from './core/sysex';
+import { patchName, type Patch } from './core/model';
+import { SPEC } from './core/spec';
+
+const hex = (data: Uint8Array, max = 64): string =>
+  [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
+  (data.length > max ? ` … (+${data.length - max})` : '');
+
+interface LogEntry { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx' | 'rx' }
+
+type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
+
+export default function App() {
+  const linkRef = useRef(new MidiLink());
+  const link = linkRef.current;
+  const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
+  const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
+  const [outputs, setOutputs] = useState<MidiPortInfo[]>([]);
+  const [inId, setInId] = useState('');
+  const [outId, setOutId] = useState('');
+  const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
+  const [program, setProgram] = useState<Patch | null>(null);
+  const [modeState, setModeState] = useState<Uint8Array | null>(null);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const say = (text: string, kind: LogEntry['kind'] = 'info') =>
+    setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
+
+  const enable = async () => {
+    try {
+      await link.enable();
+      const ins = link.listInputs();
+      const outs = link.listOutputs();
+      setInputs(ins);
+      setOutputs(outs);
+      // auto-pair by name: microX shows up as "microX" / "microX MIDI 1" etc.
+      for (const o of outs) {
+        const match = ins.find((i) => i.name === o.name) ?? ins.find((i) => i.name.includes(o.name) || o.name.includes(i.name));
+        if (match) { setInId(match.id); setOutId(o.id); break; }
+      }
+      if (ins.length === 1) setInId(ins[0].id);
+      if (outs.length === 1) setOutId(outs[0].id);
+      setStage('enabled');
+      say(`MIDI enabled: ${ins.length} inputs, ${outs.length} outputs`, 'ok');
+    } catch (e) {
+      say(`MIDI access denied: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const openPorts = (): boolean => {
+    try {
+      link.open(inId, outId);
+      return true;
+    } catch (e) {
+      say(`cannot open ports: ${(e as Error).message}`, 'err');
+      return false;
+    }
+  };
+
+  const identify = async () => {
+    if (!openPorts()) return;
+    setBusy(true);
+    say('TX device inquiry', 'tx');
+    try {
+      const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000);
+      const id = parseDeviceInquiry(reply)!;
+      setIdentity(id);
+      setStage('identified');
+      const g = GEOMETRY[id.model];
+      say(`RX inquiry reply: ${id.model} (member 0x${id.memberCode.toString(16)}), firmware ${id.version}, global ch ${id.channel + 1}`, 'ok');
+      say(`geometry: ${g.programSlots} programs in ${g.programBanks} banks, ext.control ${g.hasExtControl ? 'yes' : 'no'}`, 'info');
+    } catch (e) {
+      say(`no reply — is the synth on and connected? (${(e as Error).message})`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const probeModeState = async () => {
+    if (!identity) return;
+    setBusy(true);
+    const ch = identity.channel;
+    say(`TX mode/state request (ch ${ch + 1})`, 'tx');
+    try {
+      const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000);
+      setModeState(reply);
+      say(`RX mode & state: ${hex(reply)}`, 'rx');
+    } catch (e) {
+      say(`mode/state failed: ${(e as Error).message}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const probeCurrentProgram = async () => {
+    if (!identity) return;
+    setBusy(true);
+    const ch = identity.channel;
+    say(`TX current program dump request (ch ${ch + 1})`, 'tx');
+    try {
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const dump = parseDump(reply);
+      const expected = SPEC.tables.program.size;
+      const p: Patch = { kind: 'program', index: null, data: dump.data };
+      setProgram(p);
+      say(`RX current program dump: ${dump.data.length} bytes internal data`, 'rx');
+      if (dump.data.length === expected) {
+        say(`size OK — matches spec table (${expected} bytes)`, 'ok');
+      } else {
+        say(`SIZE MISMATCH: spec table expects ${expected}, got ${dump.data.length}`, 'err');
+      }
+      say(`patch name: “${patchName(p)}”`, 'ok');
+    } catch (e) {
+      say(`current program dump failed: ${(e as Error).message} — the synth may not be in PROG mode (fn 0x26 = format error)`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => () => link.close(), [link]);
+
+  if (stage === 'unsupported') {
+    return (
+      <main className="panel">
+        <h1>microX web editor — probe</h1>
+        <p className="err">This browser does not support Web MIDI.</p>
+        <p>Use Chrome, Edge, Opera or Firefox 108+ on desktop.</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="panel">
+      <h1>microX web editor <span className="dim">— hardware probe M1</span></h1>
+
+      {stage === 'idle' && (
+        <section>
+          <p>Connect the synth by USB or MIDI DIN, then grant MIDI access (SysEx required).</p>
+          <button onClick={enable}>Enable MIDI</button>
+        </section>
+      )}
+
+      {stage !== 'idle' && (
+        <section className="row">
+          <label>Input
+            <select value={inId} onChange={(e) => setInId(e.target.value)}>
+              <option value="">—</option>
+              {inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label>Output
+            <select value={outId} onChange={(e) => setOutId(e.target.value)}>
+              <option value="">—</option>
+              {outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <button disabled={!inId || !outId || busy} onClick={identify}>Identify synth</button>
+        </section>
+      )}
+
+      {identity && (
+        <section className="card">
+          <h2>{identity.model} <span className="dim">firmware {identity.version} · global channel {identity.channel + 1}</span></h2>
+          <div className="row">
+            <button disabled={busy} onClick={probeModeState}>Mode & state</button>
+            <button disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
+          </div>
+        </section>
+      )}
+
+      {modeState && <section className="card"><h3>Mode & state</h3><code>{hex(modeState, 128)}</code></section>}
+
+      {program && (
+        <section className="card">
+          <h3>Current program: “{patchName(program)}”</h3>
+          <p className="dim">{program.data.length} bytes — first 64:</p>
+          <code>{hex(program.data)}</code>
+        </section>
+      )}
+
+      <section className="card log">
+        <h3>Log</h3>
+        {log.length === 0 && <p className="dim">nothing yet</p>}
+        {log.map((e, i) => (
+          <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>
+        ))}
+      </section>
+    </main>
+  );
+}
