@@ -30,6 +30,14 @@ and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/
 
 ## RESOLVED — bidirectional live sync (2026-12-04 late night)
 
+Blind-unit UX (dead screen): the app polls MODE & STATE every 4 s and shows the real device
+mode in the editor header; inbound Program Change (dial in PLAY) auto-refreshes the editor
+after 700 ms debounce — the web mirrors the device because for these users the web IS the
+display. Key insight: the VALUE dial only edits the parameter under the cursor of the
+VISIBLE page — with a dead screen, panel editing is blind luck; recommend editing from the
+web instead. Realtime-control CCs only exist in PLAY mode; in EDIT mode the knobs are page
+editors (func 41).
+
 User-facing discoveries for future UI info buttons live in **`docs/ux-notes.md`** (Spanish,
 written for end users). Key facts: PLAY-mode knobs send sound-controller CCs (74/71/79/73/
 75/72/70/76/77/78) that modulate on top of stored params — the modulation can cap the
