@@ -41,9 +41,13 @@ and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/
    truncate silently. Back-to-back bulk requests are occasionally dropped — retry after ~2.5 s pause.
 6. Validated exact object counts: programs 640, combis 384, multis 128, drumkits 40, arps 251, ext.control 64.
    Full backup = 1,025,695 bytes. The browser capture is byte-identical to the native CLI capture (MD5-verified).
-7. Write direction works: Mode Change (func 4E) honored, unit ACKs with func 23. Parameter changes
-   (func 41) NOT yet hardware-validated — the spec tables carry `para: [id, subId]` per field, and
-   `src/midi/transmit.ts` implements the mapping, but it needs a live test (safe: edit buffer is RAM-only).
+7. Write direction VALIDATED on hardware: parameter changes (func 41) work — PAN written to 100 and
+   read back byte-exact (tools/hw/tw.ts). CRITICAL: parameter changes are NAC'd (func 24) unless the
+   synth is in the matching EDIT mode — send Mode Change to ProgEdit (4E 03) before editing programs.
+   The app does this automatically when opening the editor. IDs in spec.json `para` are decimal
+   translations of the hex pairs in the official tables (PAN = table hex 1E,02 = para [30,2] —
+   send the decimal values raw as the ID bytes). Value encoding is the plain 7/7 split
+   (upstream encodeValue is correct; the spec's bit diagram is confusing but equivalent).
 8. Mode & State (func 42) reply byte 5 = current mode (0=CombiPlay, 2=ProgPlay, ...) — the synth
    reports what mode it's in even with a dead screen. Invaluable for blind units.
 

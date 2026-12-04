@@ -10,7 +10,7 @@ import { attachLiveTransmit } from './midi/transmit';
 import ProgramEditor from './ui/ProgramEditor';
 import Librarian from './ui/Librarian';
 import type { Patch as LibPatch } from './core/model';
-import { Mode } from './core/sysex';
+import { Mode, modeChange } from './core/sysex';
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -137,10 +137,33 @@ export default function App() {
   const openPatchInEditor = (p: LibPatch) => {
     const ed = new PatchEditor(p);
     if (identity) {
+      // hardware-validated: parameter changes are NAC'd unless the synth is in the matching EDIT mode
+      try {
+        link.send(modeChange(identity.channel, Mode.ProgEdit));
+        say('synth → PROG EDIT mode (required for live edits)', 'tx');
+      } catch { /* port closed */ }
       attachLiveTransmit(ed, link, identity.channel, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
     }
     setEditor(ed);
-    say(`editor open on "${p.data.length ? '' : ''}${p.kind}" — edits ${identity ? 'transmit live to the edit buffer' : 'are local (no synth connected)'}`, 'info');
+    say(`editor open — edits ${identity ? 'transmit live to the edit buffer' : 'are local (no synth connected)'}`, 'info');
+  };
+
+  // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
+  const refreshEditor = async () => {
+    if (!identity) return;
+    setBusy(true);
+    try {
+      const reply = await requestReply(link, req.currentProgram(identity.channel), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const dump = parseDump(reply);
+      const p: Patch = { kind: 'program', index: null, data: dump.data };
+      setProgram(p);
+      openPatchInEditor(p);
+      say(`editor refreshed from synth: "${patchName(p)}"`, 'ok');
+    } catch (e) {
+      say(`refresh failed: ${(e as Error).message}`, 'err');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const openEditor = () => {
@@ -269,6 +292,10 @@ export default function App() {
       {editor && (
         <section className="card">
           <h2>Program editor</h2>
+          <div className="row" style={{ marginBottom: 8 }}>
+            {identity && <button disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
+            <span className="dim">changed patch on the synth? refresh re-reads the live edit buffer</span>
+          </div>
           <ProgramEditor editor={editor} />
         </section>
       )}
