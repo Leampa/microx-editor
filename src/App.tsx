@@ -11,6 +11,7 @@ import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import ProgramEditor from './ui/ProgramEditor';
 import Librarian from './ui/Librarian';
 import TestPanel from './ui/TestPanel';
+import PerfCcStrip from './ui/PerfCcStrip';
 import type { Patch as LibPatch } from './core/model';
 import { Mode } from './core/sysex';
 
@@ -25,6 +26,7 @@ type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
 export default function App() {
   const linkRef = useRef(new MidiLink());
   const syncUnsubRef = useRef<(() => void) | null>(null);
+  const monitorUnsubRef = useRef<(() => void) | null>(null);
   const link = linkRef.current;
   const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -40,6 +42,7 @@ export default function App() {
   const [backup, setBackup] = useState<BackupResult | null>(null);
   const [backingUp, setBackingUp] = useState(false);
   const [editor, setEditor] = useState<PatchEditor | null>(null);
+  const [perfCC, setPerfCC] = useState<Record<number, number>>({});
 
   const say = (text: string, kind: LogEntry['kind'] = 'info') =>
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
@@ -68,8 +71,14 @@ export default function App() {
   const openPorts = (): boolean => {
     try {
       link.open(inId, outId);
-      link.onMessage((data) => {
+      monitorUnsubRef.current?.(); // re-opening ports must not stack listeners
+      monitorUnsubRef.current = link.onMessage((data) => {
         if (data.length >= 5 && data[4] === 0x24) say('⚠ synth REJECTED a message (NAC) — it is probably not in EDIT mode; re-open or refresh the editor', 'err');
+        // sound-controller CCs (70-79) = the realtime-control knob layer, device → web
+        if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3 && data[1]! >= 70 && data[1]! <= 79) {
+          const num = data[1]!, val = data[2]!;
+          setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
+        }
       });
       return true;
     } catch (e) {
@@ -329,6 +338,7 @@ export default function App() {
             {identity && <button disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
             <span className="dim">changed patch on the synth? refresh re-reads the live edit buffer</span>
           </div>
+          <PerfCcStrip cc={perfCC} />
           <ProgramEditor editor={editor} />
           <h3 style={{ marginTop: 16 }}>🧪 Live validation</h3>
           <TestPanel editor={editor} />
