@@ -28,6 +28,26 @@ We validated it against real hardware and fixed device-awareness for microX (see
 and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/x50-editor/docs/x50-midiimp.txt`
 (covers BOTH X50 and microX — annotated per-device inside).
 
+## RESOLVED — bidirectional live sync (2026-12-04 late night)
+
+Device→web sync is implemented in `src/midi/sync.ts` (`attachLiveSync`) and validated offline
+(`npx tsx tools/hw/test-sync.ts`). Hardware capture facts (`/tmp/midilisten` experiment):
+
+- **Panel edits transmit func 41 spontaneously**: turning the VALUE dial / INC-DEC in an edit
+  page emits one PARAMETER CHANGE per step, e.g. `F0 42 30 7A 41 03 00 0B 00 00 00 2A F7` =
+  mode 3, id 11 sub 0 (amp level), value 42. Format is identical to the receive direction —
+  decode with `decodeValue` (14-bit sign-extended).
+- **The synth does NOT echo func 41 it receives** — no feedback loop. The `applyingRemote`
+  guard in sync.ts only covers the synchronous setField emit.
+- **Realtime-control knobs in PLAY mode send channel CCs, not parameter edits** — knob 1
+  (cutoff) emits `Bn 4A vv` (CC 74). Those are performance modulations on top of the stored
+  parameter; the program data does not change, so they are intentionally NOT mapped onto
+  editor fields. Panel edits in EDIT pages are the real sync source.
+- Remote edits apply via `editor.setField(..., {coalesce:true})` so knob sweeps merge into
+  one undo step; undo/redo of them transmits back normally.
+- IMPORTANT: the inbound listener lives on the shared MidiLink — `openPatchInEditor` must
+  call the previous unsubscribe (syncUnsubRef) before attaching a new editor, or listeners leak.
+
 ## RESOLVED — parameter-change IDs and live edit mode (2026-12-04 night)
 
 The suspected TABLE 1 synthesis-ID mapping bug was a false trail. Hardware validation now shows:
@@ -96,7 +116,7 @@ The suspected TABLE 1 synthesis-ID mapping bug was a false trail. Hardware valid
 src/core/       platform-free TS core (ported from x50-editor, MIT): sysex codec, patch model,
                 PatchEditor w/ undo-redo, effects defs, spec.json-driven tables, validation
 src/midi/       Web MIDI layer: link.ts (ports), session.ts (backup capture, SysexAssembler),
-                mode.ts (verified mode changes), transmit.ts (live parameter-change forwarding)
+                mode.ts (verified mode changes), sync.ts (bidirectional func-41 live sync)
 src/ui/         editor UI components (M3, in progress)
 src/App.tsx     probe/backup app shell — will become the main shell
 tools/mac/      sxprobe: native CoreMIDI SysEx CLI (Swift) — the autonomous hardware-test path.

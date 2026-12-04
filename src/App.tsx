@@ -6,7 +6,7 @@ import { patchName, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
-import { attachLiveTransmit } from './midi/transmit';
+import { attachLiveSync } from './midi/sync';
 import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import ProgramEditor from './ui/ProgramEditor';
 import Librarian from './ui/Librarian';
@@ -24,6 +24,7 @@ type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
 
 export default function App() {
   const linkRef = useRef(new MidiLink());
+  const syncUnsubRef = useRef<(() => void) | null>(null);
   const link = linkRef.current;
   const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -141,6 +142,10 @@ export default function App() {
 
 
   const openPatchInEditor = async (p: LibPatch) => {
+    // drop the previous editor's inbound listener before attaching a new one —
+    // it lives on the shared MidiLink and would otherwise leak and double-apply
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = null;
     const ed = new PatchEditor(p);
     let live = false;
     if (identity) {
@@ -150,8 +155,21 @@ export default function App() {
       const result = await ensureProgEdit(link, identity.channel);
       if (result.ok) {
         live = true;
-        say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`}`, 'ok');
-        attachLiveTransmit(ed, link, identity.channel, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+        say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
+        // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
+        const lastLog = new Map<string, number>();
+        syncUnsubRef.current = attachLiveSync(ed, link, identity.channel, Mode.ProgEdit, {
+          onError: (e) => say(`transmit error: ${e.message}`, 'err'),
+          onRemote: (pc, fields) => {
+            const key = `${pc.id},${pc.sub}`;
+            const now = Date.now();
+            if (now - (lastLog.get(key) ?? 0) > 400) {
+              lastLog.set(key, now);
+              say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
+            }
+          },
+          onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
+        });
       } else {
         say(
           `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
@@ -160,7 +178,7 @@ export default function App() {
       }
     }
     setEditor(ed);
-    say(`editor open — edits ${live ? 'transmit live to the edit buffer' : identity ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
+    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : identity ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
   };
 
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
