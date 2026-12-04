@@ -17,7 +17,15 @@ export interface Change {
 }
 export type Listener = (c: Change) => void;
 
-interface Step { label: string; edits: ByteEdit[]; key?: string; at: number }
+interface Step {
+  label: string;
+  edits: ByteEdit[];
+  key?: string;
+  at: number;
+  /** retained so undo/redo can be transmitted with the same addressing as the original edit */
+  field?: ParamField;
+  effect?: Change['effect'];
+}
 
 export interface EditorOptions {
   /** consecutive edits with the same key inside this window merge into one undo step (slider drags) */
@@ -127,7 +135,7 @@ export class PatchEditor {
       top.at = t;
       if (top.edits.length === 0) this.undoStack.pop();
     } else {
-      this.undoStack.push({ label, edits, key, at: t });
+      this.undoStack.push({ label, edits, key, at: t, field: extra.field, effect: extra.effect });
       if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     }
     this.redoStack = [];
@@ -143,7 +151,7 @@ export class PatchEditor {
     const inv = s.edits.map((e) => ({ offset: e.offset, before: e.after, after: e.before }));
     for (const e of inv) this.data[e.offset] = e.after;
     this.redoStack.push(s);
-    this.emit({ label: `Undo ${s.label}`, edits: inv, source: 'undo' });
+    this.emit({ label: `Undo ${s.label}`, edits: inv, source: 'undo', field: s.field, effect: s.effect });
     return true;
   }
 
@@ -153,7 +161,7 @@ export class PatchEditor {
     for (const e of s.edits) this.data[e.offset] = e.after;
     s.key = undefined; // a redone step never coalesces with later edits
     this.undoStack.push(s);
-    this.emit({ label: `Redo ${s.label}`, edits: s.edits, source: 'redo' });
+    this.emit({ label: `Redo ${s.label}`, edits: s.edits, source: 'redo', field: s.field, effect: s.effect });
     return true;
   }
 

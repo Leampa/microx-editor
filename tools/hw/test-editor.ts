@@ -33,6 +33,15 @@ ed.undo();
 const reverted = ed.getField(num);
 console.log(`write/undo on "${num.name}": ${before} -> ${changed} -> ${reverted}`, reverted === before ? 'ok' : 'FAIL');
 
+// transports depend on field metadata being retained through undo/redo
+const ed2 = new PatchEditor(kombat);
+const addressedEvents: string[] = [];
+ed2.subscribe((c) => { if (c.field === num) addressedEvents.push(c.source); });
+ed2.setField(num, before === 0 ? 1 : 0);
+ed2.undo();
+ed2.redo();
+console.log('field metadata on edit/undo/redo:', addressedEvents.join('/') === 'edit/undo/redo' ? 'ok' : `FAIL (${addressedEvents.join('/') || 'none'})`);
+
 // rename roundtrip
 ed.setName('TEST PATCH');
 console.log('rename:', patchName(ed.patch) === 'TEST PATCH' ? 'ok' : 'FAIL', `("${patchName(ed.patch)}")`);

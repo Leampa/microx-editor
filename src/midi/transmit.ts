@@ -2,9 +2,10 @@
  * Live transmit: forwards PatchEditor changes to the synth as PARAMETER CHANGE messages (func 41).
  * Edit-buffer only — nothing is written to flash memory by this layer.
  *
- * Every spec field carries `para: [id, subId]` from the official Korg tables, so a field edit
- * maps directly onto one parameter-change message. FX type/param edits have their own scheme
- * (the fx spans carry paraId in the table).
+ * Nearly every spec field carries `para: [id, subId]` from the official Korg tables — including
+ * multi-byte MSB/LSB fields, whose single para id takes the natural integer value — so a field
+ * edit maps directly onto one parameter-change message. The only unmappable program field is
+ * CATEGORY (`----` in TABLE 1). FX type/param edits have their own scheme (fx spans carry paraId).
  */
 import { PatchEditor } from '../core/editor';
 import { parameterChange, Mode } from '../core/sysex';
