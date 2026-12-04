@@ -30,6 +30,15 @@ and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/
 
 ## RESOLVED — bidirectional live sync (2026-12-04 late night)
 
+User-facing discoveries for future UI info buttons live in **`docs/ux-notes.md`** (Spanish,
+written for end users). Key facts: PLAY-mode knobs send sound-controller CCs (74/71/79/73/
+75/72/70/76/77/78) that modulate on top of stored params — the modulation can cap the
+audible slider range (knob low = slider seems dead; knob at min = nothing audible). NOT a
+range bug: cutoff/resonance are correctly 0-99. `src/ui/PerfCcStrip.tsx` displays that CC
+layer live in the editor; App.tsx tracks CC 70-79 in `perfCC` state via the port monitor
+listener (which now unsubscribes properly on re-open — monitorUnsubRef).
+
+
 Device→web sync is implemented in `src/midi/sync.ts` (`attachLiveSync`) and validated offline
 (`npx tsx tools/hw/test-sync.ts`). Hardware capture facts (`/tmp/midilisten` experiment):
 

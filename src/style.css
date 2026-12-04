@@ -20,3 +20,12 @@
 .patchrow .slot { width: 3.5em; font-family: monospace; }
 .patchrow .name { flex: 1; font-family: monospace; letter-spacing: 0.5px; }
 .patchrow button { font-size: 0.85em; padding: 1px 8px; }
+
+/* --- performance CC layer (realtime-control knobs, device -> web) --- */
+.perfcc { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 5px 8px; margin-bottom: 8px; border: 1px dashed rgba(127,127,127,0.5); border-radius: 6px; font-size: 0.78em; }
+.perfcc-title { font-weight: 700; opacity: 0.7; letter-spacing: 1px; }
+.perfcc-item { display: flex; align-items: center; gap: 5px; }
+.perfcc-label { opacity: 0.75; }
+.perfcc-barwrap { display: inline-block; width: 42px; height: 6px; background: rgba(127,127,127,0.25); border-radius: 3px; overflow: hidden; }
+.perfcc-bar { display: block; height: 100%; background: currentColor; opacity: 0.85; }
+.perfcc-val { font-family: monospace; width: 3em; text-align: right; opacity: 0.8; }
