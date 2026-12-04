@@ -96,6 +96,13 @@ audio wav 16k mono por video). Uno de los videos enfoca solo la pantalla para de
 - Estética Korg, idealmente del microX/X50 (colores, tipografía de panel, look de los knobs)
 - PERF CC sidebar vertical derecha integrada como módulo más
 
+### Decisiones del usuario (dic 5, confirmadas)
+- Implementar AMBOS modos (clásico y moderno); la prioridad no importa, hay tiempo para los dos
+- Estética tomada del microX FÍSICO — existe en versión negra y versión blanca (buscar imágenes
+  web de referencia). El componente de screen y sus colores debe ser CONFIGURABLE: el usuario
+  puede cambiar color de pantalla, knobs y estética general → sistema de temas desde el inicio
+  (theme tokens en CSS variables + selector en settings, persistido)
+
 ### Organización del trabajo nocturno propuesta
 1. Primero: análisis completo de los 3 videos (frames + audio) → inventario de páginas,
    controles y flujos reales del device → alimenta modo clásico y copy de info buttons
