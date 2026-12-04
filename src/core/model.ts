@@ -1,4 +1,5 @@
 import { SPEC, type TableName } from './spec';
+import { GEOMETRY, type DeviceModel } from './device';
 import { Fn, SysexError, buildDump, parseDump, splitSyx, type Dump } from './sysex';
 
 /** Every kind of storable thing on the X50. `global` has no slot index (there is exactly one). */
@@ -19,6 +20,21 @@ export const SLOT_COUNT: Record<PatchKind, number> = {
 };
 /** Slots per bank for the bank-organised kinds. */
 export const BANK_SIZE = 128;
+
+/**
+ * Device-aware slot count. The only difference is programs: X50 has banks A-D (512),
+ * microX adds bank E (640). Everything else is identical on both synths.
+ */
+export function slotCount(kind: PatchKind, device: DeviceModel): number {
+  if (kind === 'program') return GEOMETRY[device].programSlots;
+  return SLOT_COUNT[kind];
+}
+
+/** Program/combination bank count per device. */
+export function bankCount(kind: 'program' | 'combination', device: DeviceModel): number {
+  if (kind === 'combination') return 3;
+  return GEOMETRY[device].programBanks;
+}
 
 /**
  * One storable object. `index` is the flat slot number inside its kind (program 130 = bank B 002) or
@@ -74,21 +90,20 @@ export function slotLabel(kind: PatchKind, index: number | null): string {
 
 // --- dump <-> patches -------------------------------------------------------------------------
 
-const BANKED: Partial<Record<PatchKind, number>> = { program: 4, combination: 3 };
-
 /** Split one parsed dump into patches. Bank/all dumps become one patch per slot. */
-export function patchesFromDump(d: Dump): Patch[] {
+export function patchesFromDump(d: Dump, device: DeviceModel = 'microX'): Patch[] {
   const one = (kind: PatchKind, index: number | null): Patch[] => {
     const sz = tableSize(kind);
     if (d.data.length !== sz) throw new SysexError(`${d.kind} dump is ${d.data.length} bytes, expected ${sz}`);
     return [{ kind, index, data: d.data.slice() }];
   };
   const many = (kind: PatchKind, start: number, expect: number | null): Patch[] => {
+    const slots = slotCount(kind, device);
     const sz = tableSize(kind);
     if (d.data.length % sz !== 0 || d.data.length === 0) throw new SysexError(`${d.kind} dump length ${d.data.length} is not a multiple of ${sz}`);
     const n = d.data.length / sz;
     if (expect !== null && n !== expect) throw new SysexError(`${d.kind} dump holds ${n} slots, expected ${expect}`);
-    if (start + n > SLOT_COUNT[kind]) throw new SysexError(`${d.kind} dump runs past the last ${kind} slot`);
+    if (start + n > slots) throw new SysexError(`${d.kind} dump runs past the last ${kind} slot`);
     return Array.from({ length: n }, (_, i) => ({ kind, index: start + i, data: d.data.slice(i * sz, (i + 1) * sz) }));
   };
   const h = d.header;
@@ -101,32 +116,42 @@ export function patchesFromDump(d: Dump): Patch[] {
     case 'combination': {
       const kind: PatchKind = d.kind;
       const k = (h[1]! >> 4) & 3, bank = h[1]! & 7, no = h[2]!;
-      if (bank >= BANKED[kind]!) throw new SysexError(`${kind} bank ${bank} does not exist on the X50`);
-      if (k === 0) return many(kind, 0, SLOT_COUNT[kind]);
+      if (bank >= bankCount(kind, device)) throw new SysexError(`${kind} bank ${bank} does not exist on the ${device}`);
+      if (k === 0) return many(kind, 0, slotCount(kind, device));
       if (k === 1) return many(kind, bank * BANK_SIZE, BANK_SIZE);
       if (k === 2) return many(kind, bank * BANK_SIZE + no, 1);
       throw new SysexError(`${kind} dump has unknown kind ${k}`);
     }
-    case 'multi': return h[0] === 0 ? many('multi', 0, SLOT_COUNT.multi) : many('multi', h[1]!, 1);
-    case 'drumkit': return h[0] === 0 ? many('drumkit', 0, SLOT_COUNT.drumkit) : many('drumkit', h[1]!, 1);
-    case 'arpPattern': return (h[0]! & 0x40) === 0 ? many('arpPattern', 0, SLOT_COUNT.arpPattern) : many('arpPattern', (h[1]! << 7) | h[2]!, 1);
-    case 'extControl': return h[0] === 0 ? many('extControl', 0, SLOT_COUNT.extControl) : many('extControl', h[2]!, 1);
-    case 'all': return splitAll(d.data);
+    case 'multi': return h[0] === 0 ? many('multi', 0, slotCount('multi', device)) : many('multi', h[1]!, 1);
+    case 'drumkit': return h[0] === 0 ? many('drumkit', 0, slotCount('drumkit', device)) : many('drumkit', h[1]!, 1);
+    case 'arpPattern': return (h[0]! & 0x40) === 0 ? many('arpPattern', 0, slotCount('arpPattern', device)) : many('arpPattern', (h[1]! << 7) | h[2]!, 1);
+    case 'extControl': return h[0] === 0 ? many('extControl', 0, slotCount('extControl', device)) : many('extControl', h[2]!, 1);
+    case 'all': return splitAll(d.data, (h[0]! & 1) === 1 ? 'microX' : 'X50');
   }
 }
 
-/** X50 All-Data layout (verified on hardware): global, drumkits, arp patterns, combinations, programs, multis.
- *  Ext.Control setups are *not* included on the X50 (microX only). */
+/** All-Data layout: global, drumkits, arp patterns, combinations, programs, multis — plus
+ *  Ext.Control setups at the end on the microX (they do not exist on the X50). */
+export function allLayout(device: DeviceModel): readonly PatchKind[] {
+  const base: PatchKind[] = ['global', 'drumkit', 'arpPattern', 'combination', 'program', 'multi'];
+  return GEOMETRY[device].hasExtControl ? [...base, 'extControl'] : base;
+}
+export function allSize(device: DeviceModel): number {
+  return allLayout(device).reduce((n, k) => n + slotCount(k, device) * tableSize(k), 0);
+}
+/** @deprecated X50-only constants kept for reference; use allLayout/allSize(device). */
 export const ALL_LAYOUT: readonly PatchKind[] = ['global', 'drumkit', 'arpPattern', 'combination', 'program', 'multi'];
-export const ALL_SIZE = ALL_LAYOUT.reduce((n, k) => n + SLOT_COUNT[k] * tableSize(k), 0);
+export const ALL_SIZE = allSize('X50');
 
-function splitAll(data: Uint8Array): Patch[] {
-  if (data.length !== ALL_SIZE) throw new SysexError(`All-Data dump is ${data.length} bytes, X50 layout needs ${ALL_SIZE}`);
+function splitAll(data: Uint8Array, device: DeviceModel): Patch[] {
+  const need = allSize(device);
+  if (data.length !== need) throw new SysexError(`All-Data dump is ${data.length} bytes, ${device} layout needs ${need}`);
   const out: Patch[] = [];
   let pos = 0;
-  for (const kind of ALL_LAYOUT) {
+  for (const kind of allLayout(device)) {
     const sz = tableSize(kind);
-    for (let i = 0; i < SLOT_COUNT[kind]; i++, pos += sz) out.push({ kind, index: i, data: data.slice(pos, pos + sz) });
+    const n = slotCount(kind, device);
+    for (let i = 0; i < n; i++, pos += sz) out.push({ kind, index: i, data: data.slice(pos, pos + sz) });
   }
   return out;
 }
@@ -161,7 +186,7 @@ export interface ImportResult {
 }
 
 /** Read a .syx file / byte stream into patches. Later copies of a slot replace earlier ones. */
-export function importSyx(bytes: Uint8Array): ImportResult {
+export function importSyx(bytes: Uint8Array, device: DeviceModel = 'microX'): ImportResult {
   const msgs = splitSyx(bytes);
   if (msgs.length === 0) throw new SysexError('no SysEx messages found in file');
   const bySlot = new Map<string, Patch>();
@@ -169,7 +194,7 @@ export function importSyx(bytes: Uint8Array): ImportResult {
   msgs.forEach((m, index) => {
     let d: Dump;
     try { d = parseDump(m); } catch (e) { skipped.push({ index, reason: (e as Error).message }); return; }
-    for (const p of patchesFromDump(d)) bySlot.set(`${p.kind}:${p.index}`, p);
+    for (const p of patchesFromDump(d, device)) bySlot.set(`${p.kind}:${p.index}`, p);
   });
   return { patches: [...bySlot.values()], skipped };
 }

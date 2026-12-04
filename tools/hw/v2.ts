@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { splitSyx, parseDump } from '../../src/core/sysex';
+import { patchName, patchesFromDump } from '../../src/core/model';
+const line = readFileSync('/tmp/allprogs.log', 'utf8').split('\n').find((l) => l.startsWith('RX '))!;
+const bytes = Uint8Array.from(line.slice(3).trim().split(/\s+/).map((h) => parseInt(h, 16)));
+const d = parseDump(splitSyx(bytes)[0]);
+console.log('kind:', d.kind, 'unpacked bytes:', d.data.length, '/444 =', d.data.length / 444);
+const patches = patchesFromDump(d);
+console.log('patches parsed:', patches.length);
+console.log('first:', patches.slice(0, 2).map(patchName), 'last:', patches.slice(-2).map(patchName));
