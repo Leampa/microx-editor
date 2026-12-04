@@ -27,6 +27,9 @@ export default function App() {
   const linkRef = useRef(new MidiLink());
   const syncUnsubRef = useRef<(() => void) | null>(null);
   const monitorUnsubRef = useRef<(() => void) | null>(null);
+  const refreshRef = useRef<(() => void) | null>(null);
+  const backingUpRef = useRef(false);
+  const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const link = linkRef.current;
   const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -78,6 +81,15 @@ export default function App() {
         if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3 && data[1]! >= 70 && data[1]! <= 79) {
           const num = data[1]!, val = data[2]!;
           setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
+        }
+        // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
+        // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
+        if ((data[0]! & 0xf0) === 0xc0) {
+          if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
+          pcTimerRef.current = setTimeout(() => {
+            say('program changed from the panel — re-reading the edit buffer', 'info');
+            refreshRef.current?.();
+          }, 700);
         }
       });
       return true;
@@ -259,6 +271,25 @@ export default function App() {
   };
 
   useEffect(() => () => link.close(), [link]);
+  useEffect(() => { refreshRef.current = () => { void refreshEditor(); }; });
+  useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
+
+  // blind-unit lifeline: poll the real device mode every few seconds and show it —
+  // MODE AND STATE works even when the panel display is dead.
+  useEffect(() => {
+    if (!identity) return;
+    let stop = false;
+    const tick = async () => {
+      if (backingUpRef.current) return; // never interleave with a bulk transfer
+      try {
+        const reply = await requestReply(link, req.modeState(identity.channel), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 1200);
+        if (!stop) setModeState(reply);
+      } catch { /* transient loss — the next tick retries */ }
+    };
+    void tick();
+    const t = setInterval(tick, 4000);
+    return () => { stop = true; clearInterval(t); };
+  }, [identity, link]);
 
   if (stage === 'unsupported') {
     return (
@@ -336,7 +367,10 @@ export default function App() {
           <h2>Program editor</h2>
           <div className="row" style={{ marginBottom: 8 }}>
             {identity && <button disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
-            <span className="dim">changed patch on the synth? refresh re-reads the live edit buffer</span>
+            {identity && modeState && (
+              <span className="dim">device mode: <strong>{modeLabel(modeFromState(modeState))}</strong></span>
+            )}
+            <span className="dim">changing patch on the synth re-reads automatically</span>
           </div>
           <PerfCcStrip cc={perfCC} />
           <ProgramEditor editor={editor} />
