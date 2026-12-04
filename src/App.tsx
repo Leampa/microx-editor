@@ -9,6 +9,7 @@ import { PatchEditor } from './core/editor';
 import { attachLiveTransmit } from './midi/transmit';
 import ProgramEditor from './ui/ProgramEditor';
 import Librarian from './ui/Librarian';
+import TestPanel from './ui/TestPanel';
 import type { Patch as LibPatch } from './core/model';
 import { Mode, modeChange } from './core/sysex';
 
@@ -300,6 +301,8 @@ export default function App() {
             <span className="dim">changed patch on the synth? refresh re-reads the live edit buffer</span>
           </div>
           <ProgramEditor editor={editor} />
+          <h3 style={{ marginTop: 16 }}>🧪 Live validation</h3>
+          <TestPanel editor={editor} />
         </section>
       )}
 
