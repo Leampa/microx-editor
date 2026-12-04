@@ -28,6 +28,21 @@ We validated it against real hardware and fixed device-awareness for microX (see
 and SysEx spec free on their support site. Local copy of the doc: `~/microX-lab/x50-editor/docs/x50-midiimp.txt`
 (covers BOTH X50 and microX — annotated per-device inside).
 
+## OPEN ISSUE — parameter-change ID mapping (the big one, found 2026-12-04 evening)
+
+Live editing PARTIALLY works. Byte-level hardware validation shows:
+- IFX-region params (e.g. post-IFX PAN byte 36, table hex ID 1E,02) write correctly — byte-exact verified.
+- Synthesis params (filter cutoff byte 198 ID 07,00, amp level byte 250 ID 11,00) are **NAC'd** — byte never changes.
+- Spec clue not yet exploited: the official doc lists **TABLE 5 "Parameter No. at COMBINATION PLAY mode"** and
+  **TABLE 6 "Parameter No. at PROGRAM PLAY mode"** — parameter-change IDs are MODE-DEPENDENT and the para
+  column of TABLE 1 (what upstream spec.json extracted) apparently only covers FX/common regions.
+- NEXT STEP: parse TABLES 5/6 (and check 9) from x50-midiimp.txt, correct the spec.json para mapping
+  (or add per-mode tables), revalidate with tools/hw/tf.ts. Harness exists — validation takes minutes.
+- Also confirmed: synth drops from EDIT to PLAY mode whenever the patch is changed on the unit —
+  must re-send modeChange before editing (app already does on open/refresh).
+- Voice behavior note: SysEx edits apply to NEWLY triggered notes only; sounding voices keep their
+  snapshot. Normal HI-engine behavior, same as Korg's original editor.
+
 ## Hardware-validated facts (real microX, fw 1.0.0, USB-MIDI — do not rediscover)
 
 1. Device inquiry replies member code `09` = microX (`01` = X50). Use this for auto-detection.
