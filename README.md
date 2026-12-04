@@ -62,3 +62,15 @@ Bank E confirmed in hardware — microX really has 640 programs in 5 banks
 
 `tools/hw/backup-full.ts` reproduces the whole validation against hardware
 (requires the macOS `sxprobe` CLI in `tools/mac`).
+
+**Write direction: PASSED (safe, RAM-only).** Mode Change commands are honored —
+verified by switching the unit CombiPlay → ProgPlay and reading back Mode & State
+(mode byte changed `00` → `02`; the unit ACKs with func `23`). No flash memory was
+written during any test: all validation used dump requests and edit-buffer/RAM commands only.
+
+### Next milestones
+
+- **M3 — live editor**: parameter changes (func 41) against the edit buffer,
+  spec-driven UI generated from `spec.json` (the 89 effects, OSC/FILTER/AMP/LFO pages).
+- **M4 — librarian**: browse/search the backup, restore individual patches or full memory
+  (write with byte-exact verification, backup-always-first).
