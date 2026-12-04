@@ -1,0 +1,14 @@
+
+/* --- program editor --- */
+.editor-head { align-items: center; gap: 8px; margin-bottom: 8px; }
+.patchname { font-family: monospace; font-size: 1.1em; letter-spacing: 1px; width: 12em; text-transform: uppercase; }
+.tabs { display: flex; gap: 4px; margin: 8px 0; }
+.tab { padding: 4px 14px; border-radius: 6px 6px 0 0; opacity: 0.6; }
+.tab.active { opacity: 1; font-weight: 600; border-bottom: 2px solid currentColor; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.param { display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; }
+.param .pname { opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.param select, .param input[type=number] { max-width: 100%; }
+.numwrap { display: flex; gap: 6px; align-items: center; }
+.numwrap input[type=range] { flex: 1; min-width: 60px; }
+.numwrap input[type=number] { width: 5.5em; }

@@ -5,6 +5,10 @@ import { req, parseDump, Fn } from './core/sysex';
 import { patchName, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
+import { PatchEditor } from './core/editor';
+import { attachLiveTransmit } from './midi/transmit';
+import ProgramEditor from './ui/ProgramEditor';
+import { Mode } from './core/sysex';
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -30,6 +34,7 @@ export default function App() {
   const [steps, setSteps] = useState<BackupStepProgress[]>([]);
   const [backup, setBackup] = useState<BackupResult | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  const [editor, setEditor] = useState<PatchEditor | null>(null);
 
   const say = (text: string, kind: LogEntry['kind'] = 'info') =>
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
@@ -126,6 +131,16 @@ export default function App() {
   };
 
 
+
+  const openEditor = () => {
+    if (!program || !identity) return;
+    const ed = new PatchEditor(program);
+    const ch = identity.channel;
+    attachLiveTransmit(ed, link, ch, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+    setEditor(ed);
+    say('editor open — edits transmit live to the edit buffer', 'info');
+  };
+
   const backupAll = async () => {
     if (!identity) return;
     if (!openPorts()) return;
@@ -209,6 +224,7 @@ export default function App() {
           <div className="row">
             <button disabled={busy} onClick={probeModeState}>Mode & state</button>
             <button disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
+            {program && <button disabled={busy} onClick={openEditor}>Edit current program</button>}
             <button disabled={busy || backingUp} onClick={backupAll}>{backingUp ? "Backing up…" : "Full backup (.syx)"}</button>
           </div>
         </section>
@@ -224,6 +240,13 @@ export default function App() {
         </section>
       )}
 
+
+      {editor && (
+        <section className="card">
+          <h2>Program editor</h2>
+          <ProgramEditor editor={editor} />
+        </section>
+      )}
 
       {steps.length > 0 && (
         <section className="card">
