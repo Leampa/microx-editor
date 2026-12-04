@@ -2,7 +2,7 @@
 
 > **Purpose of this file**: everything needed to pick up this project from zero context —
 > by the owner in a few weeks, by a collaborator, or by an AI agent in a fresh session.
-> Read this first. Last updated: 2026-12-04.
+> Read this first. Last updated: 2026-12-04 (evening session — M3/M4 added).
 
 ## What this is
 
@@ -88,15 +88,15 @@ xcrun swiftc -o tools/mac/sxprobe tools/mac/sxprobe.swift -framework CoreMIDI -f
 
 - [x] M1 — probe: connect, identify (auto-detect microX vs X50), dump current program. HW-validated.
 - [x] M2 — full backup: bulk capture, .syx download, byte-exact validation. HW-validated. IN THE WEB APP.
-- [ ] **M3 — live parameter editor (IN PROGRESS)**: spec-driven UI generated from spec.json
-      (436 params in the program table, ui types: num 232 / enum 169 / piecewise 20 / note 10 / effectType 3).
-      `src/midi/transmit.ts` already maps editor changes → func 41 messages. Remaining: editor UI
-      (src/ui/), wiring into App.tsx, hardware validation of parameter changes (safe, edit-buffer only).
-      Design decision: pages mirror the synth's structure — COMMON/OSC1/OSC2/FX/ARP tabs, sections as cards.
-      Stretch: original-screen replica view (see hardware notes above).
-- [ ] M4 — librarian: browse/search backup patches, restore individual patches or full memory.
-      ALWAYS backup before any write. Write path must verify byte-exact (write request func 11/1A/17
-      + readback compare). Never overwrite flash without explicit user confirmation.
+- [x] M3 — live parameter editor: spec-driven UI renders all 436 program params (COMMON/OSC1/OSC2/FX/ARP
+      tabs), edits transmit live as func 41 parameter changes (edit buffer only). Offline-validated
+      (436/436 fields, roundtrips pass — tools/hw/test-editor.ts). PENDING: hardware validation of
+      func 41 transmission (safe, RAM-only — validate when synth is connected).
+- [x] M4 — librarian core: load .syx in browser, browse/search all 1508 objects by kind, open any
+      patch in the editor, send patch to the synth's edit buffer (func 40/49/4A dumps — RAM only,
+      byte-exact roundtrip validated offline in tools/hw/test-library.ts).
+- [ ] M4b — flash writes (NOT STARTED, dangerous): write request func 11/1A/17 + readback verify.
+      Rules: explicit user confirmation EVERY time, full backup first, never autonomous.
 - [ ] Deploy on Vercel (owner chose Vercel; no backend needed, patches stay local files).
 - [ ] X50 support: core is already device-aware (`DeviceModel`), needs an X50 tester.
 
