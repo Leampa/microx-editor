@@ -12,3 +12,11 @@
 .numwrap { display: flex; gap: 6px; align-items: center; }
 .numwrap input[type=range] { flex: 1; min-width: 60px; }
 .numwrap input[type=number] { width: 5.5em; }
+
+/* --- librarian --- */
+.patchlist { margin-top: 8px; max-height: 320px; overflow-y: auto; }
+.patchrow { display: flex; align-items: center; gap: 10px; padding: 2px 4px; font-size: 0.9em; }
+.patchrow:nth-child(odd) { background: rgba(127, 127, 127, 0.08); }
+.patchrow .slot { width: 3.5em; font-family: monospace; }
+.patchrow .name { flex: 1; font-family: monospace; letter-spacing: 0.5px; }
+.patchrow button { font-size: 0.85em; padding: 1px 8px; }

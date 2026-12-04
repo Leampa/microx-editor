@@ -8,6 +8,8 @@ import { runBackup, type BackupStepProgress, type BackupResult } from './midi/se
 import { PatchEditor } from './core/editor';
 import { attachLiveTransmit } from './midi/transmit';
 import ProgramEditor from './ui/ProgramEditor';
+import Librarian from './ui/Librarian';
+import type { Patch as LibPatch } from './core/model';
 import { Mode } from './core/sysex';
 
 const hex = (data: Uint8Array, max = 64): string =>
@@ -132,13 +134,27 @@ export default function App() {
 
 
 
-  const openEditor = () => {
-    if (!program || !identity) return;
-    const ed = new PatchEditor(program);
-    const ch = identity.channel;
-    attachLiveTransmit(ed, link, ch, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+  const openPatchInEditor = (p: LibPatch) => {
+    const ed = new PatchEditor(p);
+    if (identity) {
+      attachLiveTransmit(ed, link, identity.channel, Mode.ProgEdit, (e) => say(`transmit error: ${e.message}`, 'err'));
+    }
     setEditor(ed);
-    say('editor open — edits transmit live to the edit buffer', 'info');
+    say(`editor open on "${p.data.length ? '' : ''}${p.kind}" — edits ${identity ? 'transmit live to the edit buffer' : 'are local (no synth connected)'}`, 'info');
+  };
+
+  const openEditor = () => {
+    if (!program) return;
+    openPatchInEditor(program);
+  };
+
+  const sendToSynth = (bytes: Uint8Array, label: string) => {
+    try {
+      link.send(bytes);
+      say(`TX ${bytes.length} bytes — ${label} loaded into edit buffer`, 'tx');
+    } catch (e) {
+      say(`send failed: ${(e as Error).message}`, 'err');
+    }
   };
 
   const backupAll = async () => {
@@ -240,6 +256,15 @@ export default function App() {
         </section>
       )}
 
+
+      <section className="card">
+        <h2>Librarian</h2>
+        <Librarian
+          connected={!!identity}
+          onOpenInEditor={openPatchInEditor}
+          onSendToSynth={identity ? sendToSynth : undefined}
+        />
+      </section>
 
       {editor && (
         <section className="card">
