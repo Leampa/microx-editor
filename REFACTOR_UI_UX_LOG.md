@@ -94,7 +94,13 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 2. P2 — responsive finesse, micro-interactions, classic polish, mobile docs.
 
 ## Commits
-- see `git log` on `UXRefactor` after `850f9d0`.
+- `03d5dfa` mIniX Sync P0: one-click connect pipeline, sticky header, settings modal, workspace UX
+- `f01a32b` mIniX Sync P1: parametric EG/LFO/filter visualizers and arp live-write banner
+- (this log update)
+
+## Next session (cheap model)
+Start from "Pending" item 4 (small SmartField InfoButton layout fix), then item 1 (arp grid) in small commits.
+Run `npm run build`, `npm run lint` (only the pre-existing tools/hw error), `npx tsx tools/test-arp.ts` after arp changes.
 
 ## Push
 Not pushed. Requires explicit user approval; only `origin UXRefactor`.
