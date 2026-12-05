@@ -5,7 +5,8 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 
 ## Status
 - **P0: complete** (committed locally, see Commits).
-- P1/P2: see "Pending" below.
+- **P1 (partial): parametric visualizers + arp live-write banner — complete** (committed locally).
+- Remaining P1/P2: see "Pending" below.
 
 ## Baseline verification (before any change)
 - `git status`: clean, `UXRefactor...origin/UXRefactor`, HEAD `850f9d0`.
@@ -38,6 +39,17 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 7. **Pre-existing CSS bug fixed**: `tokens.css` was only pulled in via a CSS `@import` that the rolldown-vite pipeline dropped;
    now imported from `design/theme.tsx` and `design/index.ts`. Also `.mx-card { margin: 0 }` neutralizes the legacy global `section` margin.
 8. Log is now a collapsed `<details>` with entry count.
+
+## Done (P1, partial)
+1. `src/ui/viz/` — `models.ts` (pure EG/LFO/filter point models), `ParameterVisualizer.tsx` (`EnvelopeViz`, `LfoViz`,
+   `FilterViz`, `VizPanel` toggle persisted in `minix-sync:viz`), `moduleViz.tsx` (null-safe editor wiring), `viz.css` (LCD look).
+   Wired at the top of Filter 1/2 (response + filter EG), Amp (OSC1 solid + OSC2 dashed), Modulation (pitch EG + OSC1 LFO1/LFO2).
+   Every frame is captioned "parametric estimate · not audio"; times are relative units, not seconds; PERF CC not included.
+   19/21 LFO waveforms modelled; `Guitar` and `Triangle Random` show "shape not modelled" instead of a guess.
+   Amp EG has no RELEASE LEVEL in the spec → release drawn to 0.
+2. Arp grid: when `live write` is on, a styled warning banner replaces the dim text:
+   "LIVE WRITE · volatile RAM only — not flash Write. Structural tone-cell edits may need 'restart arp' or a retrigger…".
+   `ArpPatternViewer` logic untouched.
 
 ## Files touched
 - New: `src/ui/shell/{AppHeader.tsx, ConnectionPanel.tsx, SettingsModal.tsx, Toasts.tsx, prefs.ts, projectLinks.ts, shell.css}`
@@ -72,8 +84,13 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 - **Not validated**: real Web MIDI pipeline in Chrome, live sync LED/toasts, hardware. Requires the user.
 
 ## Pending (ordered)
-1. P1 — parametric visualizers (`ParameterVisualizer`: EG/LFO/filter), arp grid ergonomics + live-write banner,
-   keyboard character, PERF rail polish.
+1. P1 — arp grid deep redesign (zoom/density, drag-paint velocity/gate lanes, note-name row labels) inside
+   `src/ui/arp/ArpPatternViewer.tsx` — respect select/paint, clear, blank melodic/rhythm, fixed tone pitches, restart arp.
+2. P1 — test keyboard character (key depth, web/MIDI-in/both states, octave/velocity/latch controls, scan-zone legibility).
+3. P1 — PERF rail polish (fixed 286 px width; collapse below ~900 px).
+4. Polish — knob cells that also carry an InfoButton clip their label slightly (e.g. pitch EG ATTACK/RELEASE TIME);
+   move the (i) under/beside the label in `SmartField`.
+5. Viz — optionally a tab-aware viz (OSC2 LFOs in Modulation), Guitar/Triangle Random shapes if documented.
 2. P2 — responsive finesse, micro-interactions, classic polish, mobile docs.
 
 ## Commits

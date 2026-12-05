@@ -11,6 +11,8 @@ import { arpFromPatch, arpProgramValueFromUserIndex, arpProgramValueLabel, arpUs
 import { FxSuite, SpecModule, useEditorVersion } from './fields';
 import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
+import { VizPanel } from '../viz/ParameterVisualizer';
+import { FilterVizBlock, AmpVizBlock, ModVizBlock } from '../viz/moduleViz';
 import './modern.css';
 
 /** localStorage key for the modern module layout — v2 applies the signal-flow order */
@@ -188,13 +190,42 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       info: 'Oscillator 2 is available when the COMMON voice mode uses both oscillators. Pitch modulation lives in the Modulation module.',
       render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /> : <EmptyEditor />,
     },
-    { id: 'filter1', title: 'Filter 1', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1 FILTER', 'OSCILLATOR 1 FILTER A', 'OSCILLATOR 1 FILTER B', 'OSCILLATOR 1 FILTER EG', 'OSCILLATOR 1 FILTER KEYBOARD TRACK')} /> : <EmptyEditor /> },
-    { id: 'filter2', title: 'Filter 2', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} /> : <EmptyEditor /> },
-    { id: 'amp', title: 'Amp / output', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT', 'OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} /> : <EmptyEditor /> },
+    {
+      id: 'filter1', title: 'Filter 1',
+      render: () => editor ? (
+        <div>
+          <VizPanel moduleId="filter1"><FilterVizBlock editor={editor} osc={1} /></VizPanel>
+          <SpecModule editor={editor} sections={group('OSCILLATOR 1 FILTER', 'OSCILLATOR 1 FILTER A', 'OSCILLATOR 1 FILTER B', 'OSCILLATOR 1 FILTER EG', 'OSCILLATOR 1 FILTER KEYBOARD TRACK')} />
+        </div>
+      ) : <EmptyEditor />,
+    },
+    {
+      id: 'filter2', title: 'Filter 2',
+      render: () => editor ? (
+        <div>
+          <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
+          <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
+        </div>
+      ) : <EmptyEditor />,
+    },
+    {
+      id: 'amp', title: 'Amp / output',
+      render: () => editor ? (
+        <div>
+          <VizPanel moduleId="amp"><AmpVizBlock editor={editor} /></VizPanel>
+          <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT', 'OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} />
+        </div>
+      ) : <EmptyEditor />,
+    },
     {
       id: 'mod', title: 'Modulation · LFO / Pitch EG',
       info: 'Pitch envelope and both LFOs per oscillator — the periodic/EG pitch modulation sources in one place.',
-      render: () => editor ? <SpecModule editor={editor} sections={group('PITCH EG', 'OSCILLATOR 1 LFO 1', 'OSCILLATOR 1 LFO 2', 'OSCILLATOR 2 LFO 1', 'OSCILLATOR 2 LFO 2')} /> : <EmptyEditor />,
+      render: () => editor ? (
+        <div>
+          <VizPanel moduleId="mod" trio><ModVizBlock editor={editor} /></VizPanel>
+          <SpecModule editor={editor} sections={group('PITCH EG', 'OSCILLATOR 1 LFO 1', 'OSCILLATOR 1 LFO 2', 'OSCILLATOR 2 LFO 1', 'OSCILLATOR 2 LFO 2')} />
+        </div>
+      ) : <EmptyEditor />,
     },
     {
       id: 'fx', title: 'Effects', wide: true,
@@ -239,7 +270,14 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
                 )}
               </>
             )}
-            <span className="dim">{liveWriteArp ? 'grid edits transmit live by func 6D (volatile RAM, never flash Write)' : 'user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM'}</span>
+            {liveWriteArp ? (
+              <span className="arp-livewrite-banner" role="status">
+                <span className="arp-livewrite-icon" aria-hidden="true">⚠</span>
+                <span><strong>LIVE WRITE</strong> · volatile RAM only — not flash Write. Structural tone-cell edits may need &lsquo;restart arp&rsquo; or a retrigger before you hear them.</span>
+              </span>
+            ) : (
+              <span className="dim">user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM</span>
+            )}
           </div>
           <ArpPatternViewer
             patch={arpPatch}
