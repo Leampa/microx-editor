@@ -276,10 +276,14 @@ export function drumkitParameterChange(ch: number, kit: number, index: number, p
   return frame(ch, Fn.DrumkitParameterChange, [kit & 0x3f, index & 0x7f, (param >> 7) & 0x7f, param & 0x7f, vm, vl]);
 }
 
-/** (30) ARPEGGIO PATTERN PARAMETER CHANGE — spec puts the parameter number in the *MSB* byte. */
+/** (30) ARPEGGIO PATTERN PARAMETER CHANGE.
+ * Hardware finding: despite the table's misleading MSB/LSB typography, the working
+ * byte order is the normal one — parameter MSB 0 first, parameter LSB second.
+ * The reversed order is ACKed but has no audible/documented effect.
+ */
 export function arpParameterChange(ch: number, pattern: number, step: number, tone: number, param: number, value: number): Uint8Array {
   const [vm, vl] = encodeValue(value);
-  return frame(ch, Fn.ArpPatternParameterChange, [0, (pattern >> 7) & 1, pattern & 0x7f, step & 0x7f, tone & 0x7f, param & 0x7f, 0, vm, vl]);
+  return frame(ch, Fn.ArpPatternParameterChange, [0, (pattern >> 7) & 1, pattern & 0x7f, step & 0x7f, tone & 0x7f, (param >> 7) & 0x7f, param & 0x7f, vm, vl]);
 }
 
 /** (31) EXT.CONTROL PARAMETER CHANGE */

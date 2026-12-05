@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
 import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
-import { req, parseDump, Fn } from './core/sysex';
+import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
 import { patchName, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync } from './midi/sync';
 import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
-import ProgramEditor from './ui/ProgramEditor';
-import Librarian from './ui/Librarian';
 import TestPanel from './ui/TestPanel';
-import PerfCcStrip from './ui/PerfCcStrip';
-import type { Patch as LibPatch } from './core/model';
 import { Mode } from './core/sysex';
+import ModernWorkspace from './ui/modern/ModernWorkspace';
+import { ClassicMode } from './ui/classic';
+import { ThemeSettings } from './ui/system/theme';
+import { useBackupLibrary } from './ui/useBackupLibrary';
+import { editBufferDump } from './core/library';
+import type { ArpParamUpdate } from './core/arp';
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -30,6 +32,9 @@ export default function App() {
   const refreshRef = useRef<(() => void) | null>(null);
   const backingUpRef = useRef(false);
   const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const arp6dQueueRef = useRef(new Map<string, { pattern: number; update: ArpParamUpdate }>());
+  const arp6dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const arp6dLastLogRef = useRef(0);
   const link = linkRef.current;
   const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -46,6 +51,12 @@ export default function App() {
   const [backingUp, setBackingUp] = useState(false);
   const [editor, setEditor] = useState<PatchEditor | null>(null);
   const [perfCC, setPerfCC] = useState<Record<number, number>>({});
+  const [arpCtl, setArpCtl] = useState<Record<string, number>>({});
+  const [notesIn, setNotesIn] = useState<Record<number, { velocity: number; channel: number; at: number }>>({});
+  const [noteOnEvents, setNoteOnEvents] = useState<{ note: number; velocity: number; channel: number; at: number }[]>([]);
+  const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
+  const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
+  const backupLib = useBackupLibrary();
 
   const say = (text: string, kind: LogEntry['kind'] = 'info') =>
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
@@ -77,10 +88,44 @@ export default function App() {
       monitorUnsubRef.current?.(); // re-opening ports must not stack listeners
       monitorUnsubRef.current = link.onMessage((data) => {
         if (data.length >= 5 && data[4] === 0x24) say('⚠ synth REJECTED a message (NAC) — it is probably not in EDIT mode; re-open or refresh the editor', 'err');
-        // sound-controller CCs (70-79) = the realtime-control knob layer, device → web
-        if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3 && data[1]! >= 70 && data[1]! <= 79) {
+        // Incoming notes: physical keyboard and (if the device transmits them) arpeggiator output.
+        // The web keyboard uses this separate color layer to study the arp live.
+        if (data.length >= 3) {
+          const st = data[0]! & 0xf0;
+          if (st === 0x90 || st === 0x80) {
+            const note = data[1]!, velocity = data[2]!, channel = data[0]! & 0x0f;
+            const on = st === 0x90 && velocity > 0;
+            if (on) {
+              const at = Date.now();
+              setNoteOnEvents((events) => [...events.slice(-400), { note, velocity, channel, at }]);
+            }
+            setNotesIn((m) => {
+              if (on) return { ...m, [note]: { velocity, channel, at: Date.now() } };
+              if (!m[note]) return m;
+              const next = { ...m };
+              delete next[note];
+              return next;
+            });
+          }
+        }
+        // Realtime-control knobs. Bank A/B are plain CCs; bank C gate/velocity/length
+        // are NRPN sequences (99=0, 98=10/11/12, then Data Entry CC6). Do not surface
+        // CC6 itself as if it were a musical control.
+        if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3) {
           const num = data[1]!, val = data[2]!;
-          setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
+          let consumedByNrpn = false;
+          if (num === 99) nrpnSelRef.current.msb = val;
+          else if (num === 98) nrpnSelRef.current.lsb = val;
+          else if (num === 6 && nrpnSelRef.current.msb === 0) {
+            const key = { 2: 'onoff', 10: 'gate', 11: 'velocity', 12: 'length' }[nrpnSelRef.current.lsb ?? -1];
+            if (key) {
+              consumedByNrpn = true;
+              setArpCtl((m) => (m[key] === val ? m : { ...m, [key]: val }));
+            }
+          }
+          if (num <= 95 && !consumedByNrpn) {
+            setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
+          }
         }
         // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
         // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
@@ -162,7 +207,7 @@ export default function App() {
 
 
 
-  const openPatchInEditor = async (p: LibPatch) => {
+  const openPatchInEditor = async (p: Patch) => {
     // drop the previous editor's inbound listener before attaching a new one —
     // it lives on the shared MidiLink and would otherwise leak and double-apply
     syncUnsubRef.current?.();
@@ -187,6 +232,14 @@ export default function App() {
             if (now - (lastLog.get(key) ?? 0) > 400) {
               lastLog.set(key, now);
               say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
+            }
+          },
+          onRemoteEffect: (pc, slot, param) => {
+            const key = `fx:${slot}:${pc.sub}`;
+            const now = Date.now();
+            if (now - (lastLog.get(key) ?? 0) > 400) {
+              lastLog.set(key, now);
+              say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
             }
           },
           onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
@@ -225,13 +278,92 @@ export default function App() {
     openPatchInEditor(program);
   };
 
-  const sendToSynth = (bytes: Uint8Array, label: string) => {
+  const sendPatchToSynth = (p: Patch) => {
+    if (!identity) return;
     try {
+      const bytes = editBufferDump(p, identity.channel);
       link.send(bytes);
-      say(`TX ${bytes.length} bytes — ${label} loaded into edit buffer`, 'tx');
+      say(`TX ${bytes.length} bytes — ${patchName(p)} loaded into edit buffer`, 'tx');
+      // The editor must follow the exact bytes now audible in the synth. Previously the
+      // old patch stayed open here, which left stale modified values and the old name on screen.
+      void openPatchInEditor(p);
     } catch (e) {
       say(`send failed: ${(e as Error).message}`, 'err');
     }
+  };
+
+  const resetCC = (cc: number, value: number) => {
+    try {
+      if (!identity) return;
+      link.send(Uint8Array.from([0xb0 | identity.channel, cc, value]));
+      setPerfCC((m) => ({ ...m, [cc]: value }));
+      say(`TX CC${cc}=${value}`, 'tx');
+    } catch (e) {
+      say(`CC send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const sendNote = (note: number, on: boolean, velocity = 100) => {
+    try {
+      if (!identity) return;
+      link.send(Uint8Array.from([0x90 | identity.channel, note, on ? velocity : 0]));
+    } catch (e) {
+      say(`note send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const sendArpNrpn = (key: string, value: number) => {
+    try {
+      if (!identity) return;
+      const lsb = { onoff: 2, gate: 10, velocity: 11, length: 12 }[key];
+      if (lsb == null) return;
+      const st = 0xb0 | identity.channel;
+      for (const msg of [[st, 99, 0], [st, 98, lsb], [st, 6, value]]) link.send(Uint8Array.from(msg));
+      setArpCtl((m) => ({ ...m, [key]: value }));
+      say(`TX NRPN arp ${key}=${value}`, 'tx');
+    } catch (e) {
+      say(`NRPN send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  /** Coalesce rapid arp-grid edits, then transmit func 6D in small batches. */
+  const sendArpPatternUpdates = (pattern: number, updates: ArpParamUpdate[]) => {
+    if (!identity) {
+      say('arp live edit ignored — synth not identified', 'err');
+      return;
+    }
+    for (const update of updates) {
+      arp6dQueueRef.current.set(`${pattern}:${update.key}`, { pattern, update });
+    }
+    if (arp6dTimerRef.current) return;
+    const flush = () => {
+      // Keep large structural edits (clear/blank pattern) within a safe MIDI bandwidth instead
+      // of bursting hundreds of SysEx frames in one event-loop turn.
+      const batch = [...arp6dQueueRef.current.entries()].slice(0, 12);
+      let sent = 0;
+      try {
+        for (const [key, item] of batch) {
+          const u = item.update;
+          link.send(arpParameterChange(identity.channel, item.pattern, u.step, u.tone, u.param, u.value));
+          arp6dQueueRef.current.delete(key);
+          sent++;
+        }
+        const now = Date.now();
+        if (sent && now - arp6dLastLogRef.current > 500) {
+          arp6dLastLogRef.current = now;
+          const first = batch[0]![1];
+          const remaining = arp6dQueueRef.current.size;
+          say(`TX arp U${String(first.pattern).padStart(3, '0')} ×${sent} live param${sent === 1 ? '' : 's'}${remaining ? ` (+${remaining} queued)` : ''} — RAM only, no Write`, 'tx');
+        }
+      } catch (e) {
+        arp6dQueueRef.current.clear();
+        arp6dTimerRef.current = null;
+        say(`arp live transmit failed after ${sent}/${batch.length}: ${(e as Error).message}`, 'err');
+        return;
+      }
+      arp6dTimerRef.current = arp6dQueueRef.current.size ? setTimeout(flush, 25) : null;
+    };
+    arp6dTimerRef.current = setTimeout(flush, 25);
   };
 
   const backupAll = async () => {
@@ -293,94 +425,111 @@ export default function App() {
 
   if (stage === 'unsupported') {
     return (
-      <main className="panel">
-        <h1>microX web editor — probe</h1>
+      <main className="app-shell narrow-shell">
+        <h1>microX editor</h1>
         <p className="err">This browser does not support Web MIDI.</p>
         <p>Use Chrome, Edge, Opera or Firefox 108+ on desktop.</p>
       </main>
     );
   }
 
+  const deviceMode = modeState ? modeLabel(modeFromState(modeState)) : undefined;
+
   return (
-    <main className="panel">
-      <h1>microX web editor <span className="dim">— hardware probe M1</span></h1>
+    <main className="app-shell">
+      <header className="topbar">
+        <div>
+          <h1>microX editor</h1>
+          <div className="dim tagline">offline-first librarian · RAM-safe editor · blind-unit screen</div>
+        </div>
+        <div className="topstatus">
+          {identity ? <span className="pill okpill">{identity.model} · fw {identity.version} · ch {identity.channel + 1}</span> : <span className="pill">offline</span>}
+          {deviceMode && <span className="pill">device: {deviceMode}</span>}
+          {editor?.dirty && <span className="pill warmpill">modified</span>}
+        </div>
+        <nav className="mode-switch" aria-label="editor mode">
+          <button type="button" className={viewMode === 'modern' ? 'active' : ''} onClick={() => setViewMode('modern')}>modern</button>
+          <button type="button" className={viewMode === 'classic' ? 'active' : ''} onClick={() => setViewMode('classic')}>classic LCD</button>
+        </nav>
+      </header>
 
-      {stage === 'idle' && (
-        <section>
-          <p>Connect the synth by USB or MIDI DIN, then grant MIDI access (SysEx required).</p>
-          <button onClick={enable}>Enable MIDI</button>
-        </section>
-      )}
-
-      {stage !== 'idle' && (
-        <section className="row">
-          <label>Input
-            <select value={inId} onChange={(e) => setInId(e.target.value)}>
-              <option value="">—</option>
-              {inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <label>Output
-            <select value={outId} onChange={(e) => setOutId(e.target.value)}>
-              <option value="">—</option>
-              {outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <button disabled={!inId || !outId || busy} onClick={identify}>Identify synth</button>
-        </section>
-      )}
-
-      {identity && (
-        <section className="card">
-          <h2>{identity.model} <span className="dim">firmware {identity.version} · global channel {identity.channel + 1}</span></h2>
-          <div className="row">
-            <button disabled={busy} onClick={probeModeState}>Mode & state</button>
-            <button disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
-            {program && <button disabled={busy} onClick={openEditor}>Edit current program</button>}
-            <button disabled={busy || backingUp} onClick={backupAll}>{backingUp ? "Backing up…" : "Full backup (.syx)"}</button>
-          </div>
-        </section>
-      )}
-
-      {modeState && <section className="card"><h3>Mode & state</h3><code>{hex(modeState, 128)}</code></section>}
-
-      {program && (
-        <section className="card">
-          <h3>Current program: “{patchName(program)}”</h3>
-          <p className="dim">{program.data.length} bytes — first 64:</p>
-          <code>{hex(program.data)}</code>
-        </section>
-      )}
-
-
-      <section className="card">
-        <h2>Librarian</h2>
-        <Librarian
-          connected={!!identity}
-          onOpenInEditor={openPatchInEditor}
-          onSendToSynth={identity ? sendToSynth : undefined}
-        />
+      <section className="setup-strip">
+        {stage === 'idle' ? (
+          <>
+            <span>Connect the synth by USB or MIDI DIN, then grant MIDI access (SysEx required).</span>
+            <button type="button" onClick={enable}>Enable MIDI</button>
+          </>
+        ) : (
+          <details>
+            <summary>MIDI connection {identity ? '— connected' : '— not identified'}</summary>
+            <div className="row">
+              <label>Input
+                <select value={inId} onChange={(e) => setInId(e.target.value)}>
+                  <option value="">—</option>
+                  {inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <label>Output
+                <select value={outId} onChange={(e) => setOutId(e.target.value)}>
+                  <option value="">—</option>
+                  {outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <button type="button" disabled={!inId || !outId || busy} onClick={identify}>Identify synth</button>
+            </div>
+          </details>
+        )}
+        <details>
+          <summary>appearance</summary>
+          <ThemeSettings />
+        </details>
+        {identity && (
+          <details>
+            <summary>device actions</summary>
+            <div className="row">
+              <button type="button" disabled={busy} onClick={probeModeState}>Mode & state</button>
+              <button type="button" disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
+              {program && <button type="button" disabled={busy} onClick={openEditor}>Edit current program</button>}
+              {editor && <button type="button" disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
+              <button type="button" disabled={busy || backingUp} onClick={backupAll}>{backingUp ? 'Backing up…' : 'Full backup (.syx)'}</button>
+            </div>
+          </details>
+        )}
       </section>
 
+      {viewMode === 'modern' ? (
+        <ModernWorkspace
+          editor={editor}
+          library={backupLib.library}
+          libraryLoading={backupLib.loading}
+          libraryError={backupLib.error}
+          onLoadLibrary={(file) => void backupLib.loadFile(file)}
+          onOpenInEditor={openPatchInEditor}
+          onSendToSynth={sendPatchToSynth}
+          connected={!!identity}
+          deviceMode={deviceMode}
+          perfCC={perfCC}
+          arpCtl={arpCtl}
+          notesIn={notesIn}
+          noteOnEvents={noteOnEvents}
+          onResetCC={resetCC}
+          onSendArpNrpn={sendArpNrpn}
+          onSendArpPatternUpdates={sendArpPatternUpdates}
+          onSendNote={sendNote}
+        />
+      ) : (
+        editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
+      )}
+
       {editor && (
-        <section className="card">
-          <h2>Program editor</h2>
-          <div className="row" style={{ marginBottom: 8 }}>
-            {identity && <button disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
-            {identity && modeState && (
-              <span className="dim">device mode: <strong>{modeLabel(modeFromState(modeState))}</strong></span>
-            )}
-            <span className="dim">changing patch on the synth re-reads automatically</span>
-          </div>
-          <PerfCcStrip cc={perfCC} />
-          <ProgramEditor editor={editor} />
-          <h3 style={{ marginTop: 16 }}>🧪 Live validation</h3>
+        <details className="diagnostics">
+          <summary>live validation / diagnostic test panel</summary>
           <TestPanel editor={editor} />
-        </section>
+        </details>
       )}
 
       {steps.length > 0 && (
-        <section className="card">
+        <section className="sys-modulecard bottomcard">
           <h3>Backup</h3>
           {steps.map((s, i) => s && (
             <div key={i} className={`line ${s.state === 'done' ? 'ok' : s.state === 'failed' ? 'err' : 'info'}`}>
@@ -389,20 +538,14 @@ export default function App() {
               {s.state === 'failed' && <span> — {s.error}</span>}
             </div>
           ))}
-          {backup && (
-            <div className="row" style={{ marginTop: 8 }}>
-              <button onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>
-            </div>
-          )}
+          {backup && <button type="button" onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
         </section>
       )}
 
-      <section className="card log">
+      <section className="sys-modulecard bottomcard log">
         <h3>Log</h3>
         {log.length === 0 && <p className="dim">nothing yet</p>}
-        {log.map((e, i) => (
-          <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>
-        ))}
+        {log.map((e, i) => <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>)}
       </section>
     </main>
   );

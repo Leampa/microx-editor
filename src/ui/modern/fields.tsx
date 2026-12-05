@@ -1,0 +1,206 @@
+import { useEffect, useReducer, useState } from 'react';
+import type { PatchEditor } from '../../core/editor';
+import type { ParamField } from '../../core/spec';
+import { DMOD_SOURCES, EFFECTS, FX_SLOTS, getEffect, paramMax, paramMin, readEffectParam, type EffectParam, type FxSlot } from '../../core/effects';
+import { Knob } from '../system/Knob';
+import { Switch, InfoButton } from '../system/controls';
+
+export function useEditorVersion(editor: PatchEditor) {
+  const [version, bump] = useReducer((x) => x + 1, 0);
+  useEffect(() => editor.subscribe(() => bump()), [editor]);
+  return version;
+}
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (n: number) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
+const short = (name: string) => name
+  .replace('A.M.SOURCE', 'AMS').replace('INT BY A.M.', 'AMS INT').replace('INT BY ', '')
+  .replace('FREQUENCY', 'FREQ').replace('VELOCITY', 'VEL').replace('KEYBOARD', 'KBD')
+  .replace('OSCILLATOR', 'OSC').replace('RESONANCE', 'RESO').replace('AMPLIFIER', 'AMP');
+
+function rangeOf(field: ParamField) {
+  const ui = field.ui as { min?: number; max?: number; signed?: boolean };
+  const w = field.width ?? 8;
+  return {
+    min: ui.min ?? (ui.signed ? -(2 ** (w - 1)) : 0),
+    // spec errata: X50 tops samples at 469, microX exposes 641. The width already permits it.
+    max: field.name.includes('SAMPLE NO.') ? Math.max(ui.max ?? 0, 641) : ui.max ?? (ui.signed ? 2 ** (w - 1) - 1 : 2 ** w - 1),
+  };
+}
+function isOnOff(ui: unknown): ui is { type: 'enum'; options: [number, string][] } {
+  const u = ui as { type?: string; options?: [number, string][] };
+  return u.type === 'enum' && !!u.options && u.options.length === 2 && /off/i.test(u.options[0]![1]) && /on/i.test(u.options[1]![1]);
+}
+
+/** Compact spec-driven control. Knobs cover normal musical ranges; long/rare ranges use slider+number. */
+export function SmartField({ editor, field, compact = false }: { editor: PatchEditor; field: ParamField; compact?: boolean }) {
+  // parent workspaces subscribe once and re-render the module tree; subscribing here would
+  // mean hundreds of listeners on a fully expanded program.
+  const value = editor.getField(field);
+  const ui = field.ui as Record<string, unknown> & { type: string; options?: [number, string][]; min?: number; max?: number; unit?: string; specials?: [number, string][] };
+  const set = (v: number) => { try { editor.setField(field, v, { coalesce: true }); } catch { /* typing outside width */ } };
+  const label = short(field.name);
+  const title = `${field.name} · byte ${field.byte}${Array.isArray(field.para) ? ` · para ${field.para.join(',')}` : ''}`;
+  const perfHint = /CUTOFF|FREQUENCY|RESONANCE|EG INTENSITY|ATTACK|DECAY|SUSTAIN|RELEASE|LFO/i.test(field.name)
+    ? 'If this control seems inert, check PERF CC: the realtime knobs modulate on top of the stored value and can cap the audible range.'
+    : undefined;
+
+  if (isOnOff(ui)) {
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? ui.options![1]![0] : ui.options![0]![0])} /></span>;
+  }
+  if (ui.type === 'enum' && ui.options) {
+    return (
+      <label className="mfield" title={title}><span className="mflabel">{label}</span>
+        <select value={value} onChange={(e) => set(Number(e.target.value))}>{ui.options.map(([v, s]) => <option key={v} value={v}>{s}</option>)}</select>
+      </label>
+    );
+  }
+  if (ui.type === 'effectType') {
+    return (
+      <label className="mfield widefield" title={title}><span className="mflabel">{label}</span>
+        <select value={value} onChange={(e) => set(Number(e.target.value))}>
+          <option value={0}>0: No Effect</option>{Object.entries(EFFECTS).map(([id, fx]) => <option key={id} value={id}>{id}: {fx.name}</option>)}
+        </select>
+      </label>
+    );
+  }
+  if (ui.type === 'note') {
+    const r = rangeOf(field);
+    return (
+      <label className="mfield" title={title}><span className="mflabel">{label}</span>
+        <select value={value} onChange={(e) => set(Number(e.target.value))}>
+          {Array.from({ length: r.max - r.min + 1 }, (_, i) => r.min + i).map((n) => <option key={n} value={n}>{noteName(n)}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  const r = rangeOf(field);
+  const special = ui.specials?.find(([v]) => v === value)?.[1];
+  const format = (v: number) => ui.specials?.find(([x]) => x === v)?.[1] ?? `${v}${typeof ui.unit === 'string' ? ui.unit : ''}`;
+  if (!compact && r.max - r.min <= 130) {
+    return (
+      <span className="mfield knobfield" title={title}>
+        <Knob value={value} min={r.min} max={r.max} onChange={set} label={label} size={47} bipolar={r.min < 0} format={format} />
+        {perfHint && <InfoButton>{perfHint}</InfoButton>}
+      </span>
+    );
+  }
+  return (
+    <label className="mfield sliderfield" title={title}>
+      <span className="mflabel">{label}{perfHint && <InfoButton>{perfHint}</InfoButton>}</span>
+      <span className="mfslider"><input type="range" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} />
+      <input type="number" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} /></span>
+      <span className="mfvalue">{special ?? format(value)}</span>
+    </label>
+  );
+}
+
+export function SpecModule({ editor, sections, empty = 'No mapped parameters' }: { editor: PatchEditor; sections: [string, ParamField[]][]; empty?: string }) {
+  const [active, setActive] = useState(0);
+  if (!sections.length) return <p className="dim">{empty}</p>;
+  const idx = Math.min(active, sections.length - 1);
+  const [name, fields] = sections[idx]!;
+  return (
+    <div className="specmodule">
+      {sections.length > 1 && <nav className="minitabs">{sections.map(([s], i) => <button type="button" key={s} className={i === idx ? 'active' : ''} onClick={() => setActive(i)}>{s}</button>)}</nav>}
+      <div className="modern-fields">{fields.map((f) => <SmartField key={`${f.id}:${f.byte}:${f.repeat ?? 0}`} editor={editor} field={f} />)}</div>
+      <div className="dim section-count">{name}: {fields.length} parameters</div>
+    </div>
+  );
+}
+
+// --- dynamic effect-block parameters ---------------------------------------------------------------
+
+function fxValueText(p: EffectParam, v: number): string {
+  // In midifx.txt several BPM fields use their lowest raw value as the MIDI-sync sentinel
+  // (commonly 39 or 43 depending on the effect) rather than as a literal BPM number.
+  if (/^BPM\b/i.test(p.name) && v === paramMin(p) && /^MIDI~/i.test(p.text)) return 'MIDI';
+  return p.signed && v > 0 ? `+${v}` : String(v);
+}
+
+function isFxSwitch(p: EffectParam): boolean {
+  return paramMin(p) === 0 && paramMax(p) === 1 && /off/i.test(p.text);
+}
+
+function isFxSource(p: EffectParam): boolean {
+  return /(?:^|: )src(?:e)?$/i.test(p.name) && paramMin(p) === 0 && paramMax(p) === 31;
+}
+
+/** Control for one parameter inside the 16-byte type-dependent effect block. */
+export function FxParamControl({ editor, slot, param }: { editor: PatchEditor; slot: FxSlot; param: EffectParam }) {
+  const cfg = FX_SLOTS[slot];
+  const value = readEffectParam(editor.data, cfg.base, param);
+  const min = paramMin(param), max = paramMax(param);
+  const set = (v: number) => {
+    try { editor.setEffectParam(slot, param, v, { coalesce: true }); } catch { /* ignore intermediate invalid typing */ }
+  };
+  const title = `${cfg.label}: ${param.name} · sub ${param.sub} · raw ${min}..${max}${param.text ? ` · ${param.text}` : ''}`;
+  const label = param.name.replace(/\s*\[[^\]]+\]\s*/g, '');
+
+  if (isFxSwitch(param)) {
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? 1 : 0)} /></span>;
+  }
+
+  if (isFxSource(param)) {
+    return (
+      <label className="mfield widefield" title={title}><span className="mflabel">{label}</span>
+        <select value={value} onChange={(e) => set(Number(e.target.value))}>
+          {Object.entries(DMOD_SOURCES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  const format = (v: number) => fxValueText(param, v);
+  if (max - min <= 130) {
+    return (
+      <span className="mfield knobfield" title={title}>
+        <Knob value={value} min={min} max={max} onChange={set} label={label} size={47} bipolar={min < 0} format={format} />
+      </span>
+    );
+  }
+  return (
+    <label className="mfield sliderfield" title={title}>
+      <span className="mflabel">{label}</span>
+      <span className="mfslider"><input type="range" min={min} max={max} value={value} onChange={(e) => set(Number(e.target.value))} />
+      <input type="number" min={min} max={max} value={value} onChange={(e) => set(Number(e.target.value))} /></span>
+      <span className="mfvalue">{format(value)}</span>
+    </label>
+  );
+}
+
+const FX_ORDER: FxSlot[] = ['ifx', 'mfx1', 'mfx2'];
+
+/** Modern-mode editor for the type-dependent IFX/MFX parameter blocks. */
+export function FxSuite({ editor }: { editor: PatchEditor }) {
+  const [active, setActive] = useState<FxSlot>('ifx');
+  const cfg = FX_SLOTS[active];
+  const type = editor.data[cfg.typeByte]!;
+  const def = getEffect(type);
+  return (
+    <div className="fx-suite">
+      <nav className="minitabs fx-tabs">
+        {FX_ORDER.map((slot) => {
+          const c = FX_SLOTS[slot];
+          const t = editor.data[c.typeByte]!;
+          return <button type="button" key={slot} className={slot === active ? 'active' : ''} onClick={() => setActive(slot)}>{c.label} · {t === 0 ? 'off' : getEffect(t)?.name ?? `unknown ${t}`}</button>;
+        })}
+      </nav>
+      <div className="fxslot-head">
+        <strong>{cfg.label}</strong>
+        <span>{type === 0 ? 'No Effect' : `${type}: ${def?.name ?? 'Unknown effect'}`}</span>
+        <InfoButton>
+          These are the type-dependent internal effect parameters. They sync live through the hardware-validated
+          IFX=1F/MFX1=21/MFX2=22 parameter-change blocks. Values are raw effect units when effects.json has no
+          display scaling metadata; source menus use the official dynamic-modulation source names.
+        </InfoButton>
+      </div>
+      {def?.params.length ? (
+        <div className="modern-fields fx-params">{def.params.map((p) => <FxParamControl key={`${active}:${p.sub}`} editor={editor} slot={active} param={p} />)}</div>
+      ) : (
+        <p className="dim">No effect in this slot — choose a type in the setup controls above.</p>
+      )}
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 /** Live-validation panel: a few hand-picked audible parameters with big sliders. */
-import { useReducer } from 'react';
+import { useEffect, useReducer } from 'react';
 import { PatchEditor } from '../core/editor';
 import { SPEC, isParam, type ParamField } from '../core/spec';
 
@@ -17,7 +17,7 @@ const PICKS: { label: string; match: (f: ParamField) => boolean }[] = [
 
 function BigSlider({ editor, field, label }: { editor: PatchEditor; field: ParamField; label: string }) {
   const [, force] = useReducer((x) => x + 1, 0);
-  editor.subscribe(() => force());
+  useEffect(() => editor.subscribe(() => force()), [editor]);
   const ui = field.ui as { min?: number; max?: number };
   const min = ui.min ?? 0, max = ui.max ?? 127;
   const v = editor.getField(field);

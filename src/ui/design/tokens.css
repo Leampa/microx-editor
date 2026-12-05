@@ -1,0 +1,205 @@
+/**
+ * microX design system — theme tokens.
+ *
+ * Themes are selected with `[data-theme]` on the document root (`<html>`).
+ * All color values that are user-customizable through ThemeSettings are written
+ * as full 6-digit hex so `getComputedStyle` returns values usable by
+ * `<input type="color">`.
+ *
+ * Token groups:
+ *   page/bg/panel/text  — app surfaces
+ *   accent/accent2/danger/ok — semantic accents
+ *   lcd-*               — the red/amber (or per-theme) LCD readout
+ *   knob-*              — rotary knob parts
+ *   module-*            — module cards
+ *   grid-*              — module grid backdrop
+ */
+
+/* --------------------------------------------------------------------------
+ * microX white — the factory hardware: white/silver panel, black display
+ * surround, red-backlit LCD with amber text, red-pink category buttons.
+ * ------------------------------------------------------------------------ */
+[data-theme='microx-white'] {
+  color-scheme: light;
+
+  --mx-page: #d8d5cd;
+  --mx-bg: #e4e1d9;
+  --mx-panel: #f2f0e9;
+  --mx-panel-2: #e8e5dc;
+  --mx-text: #24221d;
+  --mx-dim: #6e695c;
+
+  --mx-accent: #d92b45;
+  --mx-accent-2: #e88f2f;
+  --mx-danger: #a01220;
+  --mx-ok: #1d7a4d;
+  --mx-on-accent: #ffffff;
+
+  --mx-lcd-bg: #5d0f10;
+  --mx-lcd-ink: #ffb14e;
+  --mx-lcd-hl: #ffd694;
+  --mx-lcd-dim: #9e5533;
+  --mx-lcd-frame: #111114;
+
+  --mx-knob-body: #2e2e33;
+  --mx-knob-ring: #b7b2a3;
+  --mx-knob-pointer: #f4f2ea;
+  --mx-knob-cap: #48484f;
+
+  --mx-module-border: #cbc7ba;
+  --mx-module-shadow: 0 1px 2px rgb(0 0 0 / 0.10), 0 4px 14px rgb(0 0 0 / 0.07);
+
+  --mx-grid-line: rgb(0 0 0 / 0.07);
+  --mx-grid-bg: rgb(0 0 0 / 0.025);
+
+  --mx-focus-ring: rgb(217 43 69 / 0.55);
+}
+
+/* --------------------------------------------------------------------------
+ * microX black — the black-panel hardware variant. Same red LCD family and
+ * red-pink category buttons, dark chassis.
+ * ------------------------------------------------------------------------ */
+[data-theme='microx-black'] {
+  color-scheme: dark;
+
+  --mx-page: #0d0d0f;
+  --mx-bg: #151517;
+  --mx-panel: #1e1e22;
+  --mx-panel-2: #26262b;
+  --mx-text: #e9e6de;
+  --mx-dim: #8f8b80;
+
+  --mx-accent: #ee3a50;
+  --mx-accent-2: #f0a13e;
+  --mx-danger: #ff5f5f;
+  --mx-ok: #3cb372;
+  --mx-on-accent: #ffffff;
+
+  --mx-lcd-bg: #5d0f10;
+  --mx-lcd-ink: #ffb14e;
+  --mx-lcd-hl: #ffd694;
+  --mx-lcd-dim: #9e5533;
+  --mx-lcd-frame: #08080a;
+
+  --mx-knob-body: #37373e;
+  --mx-knob-ring: #4a4a53;
+  --mx-knob-pointer: #eceadf;
+  --mx-knob-cap: #4c4c55;
+
+  --mx-module-border: #34343b;
+  --mx-module-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 18px rgb(0 0 0 / 0.35);
+
+  --mx-grid-line: rgb(255 255 255 / 0.06);
+  --mx-grid-bg: rgb(255 255 255 / 0.02);
+
+  --mx-focus-ring: rgb(238 58 80 / 0.55);
+}
+
+/* --------------------------------------------------------------------------
+ * night — modern dark theme; orange accent echoing the editor's original
+ * look, cyan phosphor LCD.
+ * ------------------------------------------------------------------------ */
+[data-theme='night'] {
+  color-scheme: dark;
+
+  --mx-page: #0c0f16;
+  --mx-bg: #11141c;
+  --mx-panel: #171b25;
+  --mx-panel-2: #1d2230;
+  --mx-text: #e6e9f0;
+  --mx-dim: #8b91a3;
+
+  --mx-accent: #ff8c2f;
+  --mx-accent-2: #4cc3ff;
+  --mx-danger: #ff5f6b;
+  --mx-ok: #46c98a;
+  --mx-on-accent: #16130c;
+
+  --mx-lcd-bg: #0a141c;
+  --mx-lcd-ink: #5fd4ff;
+  --mx-lcd-hl: #abe9ff;
+  --mx-lcd-dim: #2f6b86;
+  --mx-lcd-frame: #05080d;
+
+  --mx-knob-body: #242a38;
+  --mx-knob-ring: #333b4f;
+  --mx-knob-pointer: #ff8c2f;
+  --mx-knob-cap: #2f3749;
+
+  --mx-module-border: #272e3f;
+  --mx-module-shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 24px rgb(0 0 0 / 0.3);
+
+  --mx-grid-line: rgb(255 255 255 / 0.05);
+  --mx-grid-bg: rgb(255 255 255 / 0.015);
+
+  --mx-focus-ring: rgb(255 140 47 / 0.5);
+}
+
+/* --------------------------------------------------------------------------
+ * Shared geometry/typography tokens — identical across themes, overridable.
+ * ------------------------------------------------------------------------ */
+[data-theme] {
+  --mx-radius: 10px;
+  --mx-radius-sm: 6px;
+  --mx-font: 15px/1.5 -apple-system, 'SF Pro Text', system-ui, sans-serif;
+  --mx-font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif;
+  --mx-lcd-font: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  --mx-mono-font: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* paint the page backdrop when the theme is applied to <html> */
+  background: var(--mx-page);
+}
+
+/* --------------------------------------------------------------------------
+ * Opt-in application helpers (scoped — no global resets).
+ * ------------------------------------------------------------------------ */
+
+/* Base body application; only active once a theme is selected. */
+:root[data-theme] body {
+  background: var(--mx-page);
+  color: var(--mx-text);
+}
+
+/* Themed container base — put on the app shell or any themed island. */
+.mx-app {
+  background: var(--mx-bg);
+  color: var(--mx-text);
+  font: var(--mx-font);
+}
+
+/* Generic panel surface. */
+.mx-panel {
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-module-border);
+  border-radius: var(--mx-radius);
+  box-shadow: var(--mx-module-shadow);
+}
+
+/*
+ * LCD readout — black display surround (frame), glowing ink on the LCD
+ * background. Use for value displays, the patch name screen, etc.
+ */
+.mx-lcd {
+  background: var(--mx-lcd-frame);
+  border-radius: var(--mx-radius-sm);
+  padding: 4px;
+}
+.mx-lcd-screen {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 28%),
+    var(--mx-lcd-bg);
+  color: var(--mx-lcd-ink);
+  font-family: var(--mx-lcd-font);
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border-radius: calc(var(--mx-radius-sm) - 2px);
+  padding: 6px 10px;
+  text-shadow: 0 0 6px color-mix(in srgb, var(--mx-lcd-ink) 55%, transparent);
+}
+.mx-lcd-screen .mx-lcd-hl { color: var(--mx-lcd-hl); }
+.mx-lcd-screen .mx-lcd-dim { color: var(--mx-lcd-dim); text-shadow: none; }
+
+/* Small text helpers. */
+.mx-dim { color: var(--mx-dim); }
+.mx-accent-text { color: var(--mx-accent); }

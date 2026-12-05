@@ -7,6 +7,7 @@ import { PatchEditor } from '/Users/mbpm1/microx-editor/src/core/editor';
 import { newPatch } from '/Users/mbpm1/microx-editor/src/core/model';
 import { SPEC, isParam, type ParamField } from '/Users/mbpm1/microx-editor/src/core/spec';
 import { Mode, parameterChange } from '/Users/mbpm1/microx-editor/src/core/sysex';
+import { FX_SLOTS, getEffect, readEffectParam } from '/Users/mbpm1/microx-editor/src/core/effects';
 import { attachLiveSync, parseParamChange } from '/Users/mbpm1/microx-editor/src/midi/sync';
 import type { MidiLink } from '/Users/mbpm1/microx-editor/src/midi/link';
 
@@ -37,6 +38,7 @@ const neg = parseParamChange(parameterChange(0, Mode.ProgEdit, 5, 2, -100));
 check('negative value decode', neg?.value === -100, `got ${neg?.value}`);
 
 const ed = new PatchEditor(newPatch('program'));
+ed.data[FX_SLOTS.ifx.typeByte] = 2; // Stereo Compressor — gives the dynamic IFX block a parameter table
 const remoteLog: string[] = [];
 const unhandled: string[] = [];
 const detach = attachLiveSync(ed, link, 0, Mode.ProgEdit, {
@@ -64,11 +66,35 @@ check('web edit still transmits', sent.length === 1 && parseParamChange(sent[0]!
 inbound(parameterChange(0, Mode.ProgEdit, 5, 2, -100));
 check('signed multi-byte panel edit applies', ed.getField(tune) === -100, `tune=${ed.getField(tune)}`);
 
-// 5. unmapped parameter reported, no crash
+// 5. dynamic FX params transmit outbound using the validated block/sub-id scheme
+const compressor = getEffect(2)!;
+const sensitivity = compressor.params.find((p) => p.sub === 1)!;
+const preLeq = compressor.params.find((p) => p.sub === 4)!;
+sent.length = 0;
+ed.setEffectParam('ifx', sensitivity, 45);
+{
+  const pc = parseParamChange(sent[0] ?? new Uint8Array());
+  check(
+    'IFX param web edit transmits',
+    sent.length === 1 && pc?.id === FX_SLOTS.ifx.blockPara && pc.sub === sensitivity.sub && pc.value === 45,
+    `sent=${sent.length}, id=${pc?.id}, sub=${pc?.sub}, value=${pc?.value}`,
+  );
+}
+sent.length = 0;
+ed.setEffectParam('ifx', preLeq, -20);
+check('signed FX param web edit transmits negative natural value', parseParamChange(sent[0] ?? new Uint8Array())?.value === -20);
+
+// 6. inbound panel FX edits update the dynamic effect block without echo
+sent.length = 0;
+inbound(parameterChange(0, Mode.ProgEdit, FX_SLOTS.ifx.blockPara, sensitivity.sub, 67));
+check('panel FX edit updates effect block', readEffectParam(ed.data, FX_SLOTS.ifx.base, sensitivity) === 67, `sensitivity=${readEffectParam(ed.data, FX_SLOTS.ifx.base, sensitivity)}`);
+check('no echo/retransmission of remote FX edits', sent.length === 0, `${sent.length} message(s) sent`);
+
+// 7. unmapped parameter reported, no crash
 inbound(parameterChange(0, Mode.ProgEdit, 0x7f, 0x7f, 0));
 check('unmapped parameter reported', unhandled.includes('127,127'));
 
-// 6. detach really unsubscribes the inbound listener
+// 8. detach really unsubscribes the inbound listener
 detach();
 inbound(parameterChange(0, Mode.ProgEdit, 7, 0, 50));
 check('detach stops inbound sync', ed.getField(cutoff) === 24, `cutoff=${ed.getField(cutoff)}`);
