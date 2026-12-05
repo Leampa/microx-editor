@@ -13,6 +13,25 @@ import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
 import './modern.css';
 
+/** localStorage key for the modern module layout — v2 applies the signal-flow order */
+export const MODERN_LAYOUT_KEY = 'modern-v2';
+
+/** static module list (id/title) — used by Settings → Workspace for visibility toggles */
+export const MODERN_MODULES: { id: string; title: string }[] = [
+  { id: 'program', title: 'Program' },
+  { id: 'osc1', title: 'Oscillator 1' },
+  { id: 'osc2', title: 'Oscillator 2' },
+  { id: 'filter1', title: 'Filter 1' },
+  { id: 'filter2', title: 'Filter 2' },
+  { id: 'amp', title: 'Amp / output' },
+  { id: 'mod', title: 'Modulation · LFO / Pitch EG' },
+  { id: 'fx', title: 'Effects' },
+  { id: 'arp', title: 'Arpeggiator' },
+  { id: 'arpview', title: 'Arp pattern grid' },
+  { id: 'testkeys', title: 'Test keyboard' },
+  { id: 'library', title: 'Librarian' },
+];
+
 const params = SPEC.tables.program.fields.filter(isParam);
 const group = (...sections: string[]): [string, ParamField[]][] => sections.map((s) => [
   s.replace(/OSCILLATOR (\d) /, 'OSC$1 ').replace(' PARAMETERS', '').replace(' KEYBOARD TRACK', ' KBD'),
@@ -159,11 +178,24 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
         </div>
       ) : <EmptyEditor />,
     },
-    { id: 'osc1', title: 'Oscillator 1', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1', 'OSCILLATOR 1 PITCH', 'PITCH EG', 'OSCILLATOR 1 LFO 1', 'OSCILLATOR 1 LFO 2')} /> : <EmptyEditor /> },
-    { id: 'osc2', title: 'Oscillator 2', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH', 'OSCILLATOR 2 LFO 1', 'OSCILLATOR 2 LFO 2')} /> : <EmptyEditor /> },
+    {
+      id: 'osc1', title: 'Oscillator 1',
+      info: 'Waveform, octave and pitch source settings for oscillator 1. Pitch modulation (pitch EG and LFOs) lives in the Modulation module.',
+      render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1', 'OSCILLATOR 1 PITCH')} /> : <EmptyEditor />,
+    },
+    {
+      id: 'osc2', title: 'Oscillator 2',
+      info: 'Oscillator 2 is available when the COMMON voice mode uses both oscillators. Pitch modulation lives in the Modulation module.',
+      render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /> : <EmptyEditor />,
+    },
     { id: 'filter1', title: 'Filter 1', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1 FILTER', 'OSCILLATOR 1 FILTER A', 'OSCILLATOR 1 FILTER B', 'OSCILLATOR 1 FILTER EG', 'OSCILLATOR 1 FILTER KEYBOARD TRACK')} /> : <EmptyEditor /> },
     { id: 'filter2', title: 'Filter 2', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} /> : <EmptyEditor /> },
     { id: 'amp', title: 'Amp / output', render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT', 'OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} /> : <EmptyEditor /> },
+    {
+      id: 'mod', title: 'Modulation · LFO / Pitch EG',
+      info: 'Pitch envelope and both LFOs per oscillator — the periodic/EG pitch modulation sources in one place.',
+      render: () => editor ? <SpecModule editor={editor} sections={group('PITCH EG', 'OSCILLATOR 1 LFO 1', 'OSCILLATOR 1 LFO 2', 'OSCILLATOR 2 LFO 1', 'OSCILLATOR 2 LFO 2')} /> : <EmptyEditor />,
+    },
     {
       id: 'fx', title: 'Effects', wide: true,
       render: () => editor ? (
@@ -174,23 +206,6 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ) : <EmptyEditor />,
     },
     { id: 'arp', title: 'Arpeggiator', render: () => editor ? <div><SpecModule editor={editor} sections={[...group('ARPEGGIATOR PARAMETERS'), ['C-knob stored controls', params.filter((f) => ['Arp.Gate Control', 'Arp.Velocity Control', 'Arp.Length Control'].includes(f.name))]]} /></div> : <EmptyEditor /> },
-    {
-      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true,
-      render: () => (
-        <ArpTestKeyboard
-          onSendNote={props.onSendNote}
-          incoming={props.notesIn}
-          arpOn={editor && arpSwitchField ? editor.getField(arpSwitchField) !== 0 : undefined}
-          arpLatch={editor && arpLatchField ? editor.getField(arpLatchField) !== 0 : undefined}
-          onToggleArp={editor && arpSwitchField ? () => toggleArpField(arpSwitchField) : undefined}
-          onToggleArpLatch={editor && arpLatchField ? () => toggleArpField(arpLatchField) : undefined}
-          onRestartArp={editor && arpSwitchField ? restartArp : undefined}
-          onWebNotesChange={handleWebNotesChange}
-          zone={arpZone}
-          onZoneChange={setArpZoneField}
-        />
-      ),
-    },
     {
       id: 'arpview', title: 'Arp pattern grid', subtitle: arpPatch ? `${arpPatch.index ?? 0} · offline` : 'needs backup', wide: true,
       render: () => arpPatch ? (
@@ -253,6 +268,23 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },
     {
+      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true,
+      render: () => (
+        <ArpTestKeyboard
+          onSendNote={props.onSendNote}
+          incoming={props.notesIn}
+          arpOn={editor && arpSwitchField ? editor.getField(arpSwitchField) !== 0 : undefined}
+          arpLatch={editor && arpLatchField ? editor.getField(arpLatchField) !== 0 : undefined}
+          onToggleArp={editor && arpSwitchField ? () => toggleArpField(arpSwitchField) : undefined}
+          onToggleArpLatch={editor && arpLatchField ? () => toggleArpField(arpLatchField) : undefined}
+          onRestartArp={editor && arpSwitchField ? restartArp : undefined}
+          onWebNotesChange={handleWebNotesChange}
+          zone={arpZone}
+          onZoneChange={setArpZoneField}
+        />
+      ),
+    },
+    {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
       render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
@@ -260,7 +292,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
 
   return (
     <div className="modern-wrap">
-      <div className="modern-main"><ModuleGrid storageKey="modern-v1" modules={modules} /></div>
+      <div className="modern-main"><ModuleGrid storageKey={MODERN_LAYOUT_KEY} modules={modules} /></div>
       <PerfCcRail editor={editor} values={props.perfCC} arpCtl={props.arpCtl} onReset={props.onResetCC} onSendArpNrpn={props.onSendArpNrpn} />
     </div>
   );
