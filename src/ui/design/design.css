@@ -1,8 +1,8 @@
 /**
  * microX design system — component styles. Import once (the barrel does it).
- * Everything is scoped under `mx-` classes; theming comes from tokens.css.
+ * Everything is scoped under `mx-` classes; theming comes from tokens.css,
+ * which is loaded alongside this file by theme.tsx / the design barrel.
  */
-@import './tokens.css';
 
 /* ------------------------------------------------------------------ shared */
 
@@ -398,7 +398,7 @@
 }
 .mx-grid-cells {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--mx-grid-min-col, 300px)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--mx-grid-min-col, 300px), 100%), 1fr));
   gap: var(--mx-grid-gap, 12px);
   align-items: start;
 }
@@ -504,6 +504,7 @@
 }
 .mx-theme-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 9px;
   font-size: 13px;
@@ -545,3 +546,113 @@
 .mx-theme-row-reset:hover {
   color: var(--mx-danger);
 }
+
+/* ------------------------------------------------- grid: reorder extras */
+
+.mx-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.mx-grid-inner {
+  min-width: 0;
+}
+
+.mx-card-grip {
+  border: none;
+  background: none;
+  padding: 2px 3px;
+  margin: 0;
+  color: var(--mx-dim);
+  cursor: grab;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+.mx-card-grip svg {
+  fill: currentColor;
+}
+.mx-card-grip:hover {
+  color: var(--mx-accent);
+}
+.mx-card-grip:focus-visible {
+  outline: 2px solid var(--mx-focus-ring);
+  outline-offset: 1px;
+  color: var(--mx-accent);
+}
+.mx-card-grip:active {
+  cursor: grabbing;
+}
+
+.mx-grid-cell {
+  position: relative;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.mx-grid-cell-dragging {
+  opacity: 0.55;
+}
+/* drop indicator — accent bar on the insertion side of the hovered cell */
+.mx-grid-cell-drop-before::before,
+.mx-grid-cell-drop-after::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mx-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent) 60%, transparent);
+  z-index: 2;
+  pointer-events: none;
+}
+.mx-grid-cell-drop-before::before {
+  left: -7px;
+}
+.mx-grid-cell-drop-after::after {
+  right: -7px;
+}
+
+.mx-grid-panel-moves {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 2px;
+  margin-right: 8px;
+}
+.mx-grid-move {
+  border: 1px solid var(--mx-module-border);
+  background: var(--mx-panel-2);
+  color: var(--mx-dim);
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 1;
+  padding: 3px 5px;
+  cursor: pointer;
+}
+.mx-grid-move:hover:not(:disabled) {
+  color: var(--mx-accent);
+  border-color: var(--mx-accent);
+}
+.mx-grid-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.mx-grid-move:focus-visible {
+  outline: 2px solid var(--mx-focus-ring);
+  outline-offset: 1px;
+}
+.mx-grid-reset {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-grid-cell {
+    transition: none;
+  }
+}
+
+/* module cards are <section>s — neutralize the legacy global `section { margin }` rule */
+.mx-card { margin: 0; }
