@@ -45,25 +45,42 @@ tabla oficial. Estructura real de un pattern (TABLE 8, 320 bytes, 251 patterns e
 O sea: es literalmente una **grilla de 12 filas × 48 columnas** con velocidad/gate por step.
 Func `6D` ARPEGGIO PATTERN PARAMETER CHANGE edita step/tone/param en vivo.
 
-- [ ] Viewer/editor de grilla: cargar patterns del backup (`captures/microx-backup-*.syx`
+- [x] Viewer/editor de grilla: cargar patterns del backup (`captures/microx-backup-*.syx`
   ya tiene los 251), render rows=tones cols=steps, click toggle nota on/off
-- [ ] Edición de velocity/gate/flam/pitch por step
-- [ ] Audición: mandar notas al synth para escuchar el pattern (o tocar desde el teclado)
+- [x] Edición de velocity/gate/flam/pitch por step
+- [x] Audición: mandar notas al synth para escuchar el pattern (o tocar desde el teclado)
 - [ ] Pads 4×4: disparo de notas/audición, quizás selección de tone row
-- [ ] **PREGUNTA ABIERTA CRÍTICA (investigar antes de escribir nada)**: func 6D ¿edita RAM
-  o flash? Los arp patterns son objetos globales almacenados — no hay "edit buffer" de arp
-  documentado. Si el parameter change cae directo en memoria persistente, hay que diseñar
-  flujo seguro (editar copia, write explícito con confirmación del usuario). REGLA DEL
-  PROYECTO: nada de flash sin permiso — esto define la arquitectura del feature.
-- [ ] Documentar cómo se arman los patterns factory (analizar los 251 del backup: tipos,
-  fixed-note para drums, estructuras) — el usuario quiere entenderlos; esto alimenta un
-  info button "cómo funciona el arp"
+- [x] **PREGUNTA CRÍTICA RESUELTA (hardware, 2026-12-05)**: func 6D edita memoria volatile/working
+  y se refleja en dump + ejecución inmediata. No envía ni implica flash Write; según manual hace falta
+  `Write Arpeggio Pattern` para sobrevivir power-off. El encoder correcto usa parámetro MSB=0/LSB=param;
+  la tipografía de TABLE 8 induce a error. Tone bits son params contiguos `0A+tone`. Ver
+  `docs/session-iv-hardware-2026-12-05.md`.
+- [x] Live write opcional en grilla mediante func 6D, RAM-only, con coalescing y `revert backup`.
+  Falta validación UX/auditiva del usuario en Chrome.
+- [ ] Mejorar visualización tipo piano-roll resuelto: para `Fixed Note` es directo; para `Normal`
+  debe mostrar pitches resueltos según input notes/TYPE, no reemplazar la grilla de tone-slots.
+- [ ] Posible sync entrante func 6D si el usuario edita arp desde el panel/otro editor.
+- [x] Documentar cómo se arman los patterns factory (analizar los 251 del backup: tipos,
+  fixed-note para drums, estructuras) — análisis implementado en `tools/test-arp.ts` y explicación contextual
+  agregada al info button del grid.
+- [x] Validar capas de performance del arp en hardware (2026-12-05): octave expansion siempre ascendente;
+  Down invierte orden dentro del rango ascendente; Parallel suena base+octava superior solamente; scan-zone
+  key/velocity realmente decide qué notas disparan el arp; velocity fixed/Key/Step verificado por MIDI out.
+  Ver `tools/hw/test-arp-performance.ts` y `docs/session-iv-hardware-2026-12-05.md`.
+- [x] Hacer visible/editable Scan Zone en el teclado de prueba (split B3/C4 y full-range presets).
+- [ ] Validación UX final del usuario sobre grid live/inferencia después de las correcciones de octava,
+  scan-zone y nomenclatura de notas.
+- [ ] Experimento limpio sobre refresh de tone-bits en ejecución: los writes func 6D cambian dump/memoria,
+  pero el arpegio en curso puede seguir una copia/estado anterior. Aislar si hace falta retrigger real,
+  reasignar pattern o recargar programa. Usar un pattern sacrificial inicializado desde backup y centrar
+  NRPN length LSB correcto `0C`.
 
 ## 3. Pendientes de live edit / robustez
 
 - [ ] Validación hardware de los 435 params (hoy: 10 representativos byte-exactos)
-- [ ] FX params dinámicos (MFX/IFX): la UI renderiza efectos pero el live edit de sus
-  parámetros internos no está validado/cableado (spans con paraId)
+- [x] FX params dinámicos (MFX/IFX): hardware-validated 2026-12-05 (`IFX=1F`, `MFX1=21`,
+  `MFX2=22`) y cableados a sync bidireccional + modern FxSuite. Ver
+  `docs/session-iv-hardware-2026-12-05.md`
 - [ ] CATEGORY byte 110: sin func 41 posible (`----` en tabla) — decidir si se persiste
   via dump completo del edit buffer o se deja read-only con info button
 - [ ] Test de power-cycle: ¿la entrada remota a PROG EDIT sigue funcionando tras apagar
@@ -71,7 +88,52 @@ Func `6D` ARPEGGIO PATTERN PARAMETER CHANGE edita step/tone/param en vivo.
 - [ ] Linux/Windows: sxprobe es macOS-only; el web app es la plataforma universal, pero
   los harnesses de validación portables serían útiles (node midi?)
 
-## 4. Ideas futuras (parking lot)
+## 4. Cola UX funcional reportada en validación manual (session IV)
+
+Estas ideas las dejó el usuario como cola explícita, no como demanda inmediata. Son importantes
+porque vienen de uso real con el synth encendido.
+
+### Cambio de patch / estado sucio / contexto
+- [x] Bug: `Librarian → synth` cargaba el patch en RAM pero el editor seguía mostrando nombre
+  y valores del patch anterior. Corregido: enviar un patch ahora abre exactamente ese patch en
+  el editor.
+- [ ] Setting on/off para confirmación antes de descartar ediciones al cambiar de patch:
+  copy típico “perderá lo editado si cambia de patch”. Debe vivir en configuración y luego
+  recibir mejor UX visual.
+- [ ] Botón `reset` junto a undo/redo en Program: volver al estado original/guardado del patch
+  y reenviar ese estado al edit buffer por RAM (nunca flash).
+- [ ] Toggle `compare`: alternar entre snapshot original y snapshot editado para escuchar A/B.
+  Debe sincronizar el edit buffer completo en cada salto; no escribir memoria persistente.
+- [ ] Header contextual siempre visible con nombre/slot/modo/estado dirty + undo/redo/reset/compare
+  cercanos, para no perder contexto al hacer scroll.
+
+### PERF CC / realtime-control rail
+- [~] Rediseñar rail según hardware real: 4 knobs físicos × bancos A/B/C. Primera iteración implementada.
+  - Bank A es fijo: knob1 CC74 cutoff, knob2 CC71 resonance/HPF, knob3 CC79 EG intensity,
+    knob4 CC72 release.
+  - Bank B es asignable por programa (`KNOB 1..4 ASSIGN`, bytes 116–119); defaults son
+    Knob Mod 1/2/3/4 = CC17/19/20/21. La UI debe leer esos campos del patch y mostrar la
+    función real asignada, no asumir un banco fijo.
+  - Bank C controla arpeggiator: ARP-GATE, ARP-VELOCITY, ARP-LENGTH y TEMPO. Estos no son
+    simplemente “más CC70–79”; conviene representarlos como controles virtuales ligados a los
+    parámetros del programa (`Arp.Gate/Velocity/Length Control`, `TEMPO`) y validar qué mensajes
+    emite el panel al moverlos.
+- [x] Posición preferida: arriba a la derecha, desplegable hacia abajo; implementado como panel flotante draggable/resizable.
+- [x] Debe poder cerrarse. Implementado handle PERF mínimo con contador/indicador de actividad; reabre al click.
+  Pulir comportamiento de auto-apertura tras uso real.
+- [x] Hacerlo draggable y responsive; primera versión draggable/resizable implementada. Falta validación visual con el usuario.
+- [ ] Completar experimento de valores neutrales CC70–79 por oído antes de corregir `PERF_RESET`.
+
+### Modo clásico / LCD
+- [ ] Agregar un diagrama/mapa desplegable del flujo de menús: PROG pages 0–9, tabs por página,
+  PAGE MENU, límites de navegación y funciones especiales. Debe ser consulta rápida para el usuario,
+  no documentación externa.
+- [ ] Limitar navegación PAGE−/PAGE+ como el hardware/videos: no carrusel infinito. Al llegar al
+  límite “derecha” se frena; hacia la “izquierda” el extremo conceptual es el nombre/selección del patch.
+  Verificar contra videos/hardware antes de corregir el comportamiento actual (`gotoPage` usa módulo circular).
+- [ ] Validar ubicación de campos por página/tab contra una unidad con pantalla sana o los videos.
+
+## 5. Ideas futuras (parking lot)
 
 - Modo "performance": página simplificada con los 8-10 controles clave grandes + PERF CC,
   para tocar en vivo sin el editor completo

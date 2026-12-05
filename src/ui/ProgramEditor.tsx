@@ -12,7 +12,7 @@ import { patchName } from '../core/model';
 const paraLabel = (p: unknown) => Array.isArray(p) ? (p as number[]).join(',') : '';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const noteName = (n: number) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 2}`;
+const noteName = (n: number) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
 
 type Page = 'COMMON' | 'OSC1' | 'OSC2' | 'FX' | 'ARP';
 

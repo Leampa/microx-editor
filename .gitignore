@@ -3,3 +3,6 @@ dist
 *.local
 .DS_Store
 captures/
+
+# macOS archive metadata
+__MACOSX/

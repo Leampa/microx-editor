@@ -54,6 +54,8 @@ export class PatchEditor {
   }
 
   get data(): Uint8Array { return this.patch.data; }
+  /** Immutable snapshot of the last saved/loaded state — used by reset and compare. */
+  get savedData(): Uint8Array { return this.saved.data.slice(); }
   get canUndo(): boolean { return this.undoStack.length > 0; }
   get canRedo(): boolean { return this.redoStack.length > 0; }
   get undoLabel(): string | undefined { return this.undoStack.at(-1)?.label; }

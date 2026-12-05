@@ -1,0 +1,510 @@
+/* ============================================================================
+   classic.css — scoped styles for the classic LCD-replica mode.
+   Everything lives under `.classic-mode` / `.lcd-*` — no global selectors.
+
+   Palette sampled from video frames of a working microX (Dec 2026):
+     backlight red      rgb(237, 18, 24) in bright areas, deeper toward the edges
+     amber pixel text   rgb(249, 194, 106) .. rgb(255, 206, 110)
+   All colors are CSS variables with fallbacks so the screen can be re-themed
+   (dim/dead-backlight theme, green "service menu" theme, …) from outside.
+   ============================================================================ */
+
+.classic-mode {
+  --lcd-bg: var(--classic-lcd-bg, var(--mx-lcd-bg, #c90f0a));
+  --lcd-bg-hot: var(--classic-lcd-bg-hot, color-mix(in srgb, var(--mx-lcd-bg, #f02410), white 12%));
+  --lcd-fg: var(--classic-lcd-fg, var(--mx-lcd-ink, #f9c26a));
+  --lcd-fg-bright: var(--classic-lcd-fg-bright, var(--mx-lcd-hl, #ffdc96));
+  --lcd-inv-bg: var(--classic-lcd-inv-bg, var(--mx-lcd-ink, #f9c26a));
+  --lcd-inv-bg-bright: var(--classic-lcd-inv-bg-bright, var(--mx-lcd-hl, #ffd88a));
+  --lcd-inv-fg: var(--classic-lcd-inv-fg, #8f0a04);
+  --lcd-edge: var(--classic-lcd-edge, color-mix(in srgb, var(--mx-lcd-ink, #f9c26a), transparent 15%));
+  --lcd-dim: var(--classic-lcd-dim, color-mix(in srgb, var(--mx-lcd-ink, #f9c26a), transparent 40%));
+  --lcd-glow: var(--classic-lcd-glow, color-mix(in srgb, var(--mx-lcd-ink, #ffbe5a), transparent 55%));
+  --lcd-font: var(--classic-lcd-font, "Courier New", ui-monospace, Menlo, monospace);
+  --lcd-matrix: var(--classic-lcd-matrix, 0.55); /* dot-matrix overlay strength 0..1 */
+
+  --panel-bg: var(--classic-panel-bg, #16171c);
+  --panel-edge: var(--classic-panel-edge, #2c2f3a);
+  --panel-fg: var(--classic-panel-fg, #e8e9ec);
+  --panel-accent: var(--classic-panel-accent, #ff7a1a);
+
+  font-family: var(--lcd-font);
+  color: var(--panel-fg);
+  user-select: none;
+}
+
+/* --- bezel + screen ---------------------------------------------------------- */
+
+.lcd-bezel {
+  background: linear-gradient(180deg, #23252c, #101116 60%, #1a1b21);
+  border: 1px solid #000;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.lcd-screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.85);
+  background:
+    radial-gradient(ellipse 120% 90% at 50% 30%, var(--lcd-bg-hot, #f02410) 0%, var(--lcd-bg, #c90f0a) 55%, var(--lcd-bg, #c90f0a) 100%);
+  color: var(--lcd-fg, #f9c26a);
+  font-family: var(--lcd-font, "Courier New", ui-monospace, Menlo, monospace);
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 0 3px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  display: flex;
+  flex-direction: column;
+  min-height: 210px;
+}
+
+.lcd-expanded { font-size: 15px; }
+.lcd-compact { font-size: 12.5px; }
+.lcd-expanded .lcd-screen { letter-spacing: 0.02em; }
+.lcd-compact .lcd-screen { letter-spacing: 0; }
+
+/* dot-matrix pitch + backlight falloff; sits above everything, never interactive */
+.lcd-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(60, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(60, 0, 0, 0.12) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse 140% 110% at 50% 20%, transparent 55%, rgba(40, 0, 0, 0.35) 100%);
+  opacity: var(--lcd-matrix, 0.55);
+  mix-blend-mode: multiply;
+  border-radius: inherit;
+}
+
+/* --- status bar --------------------------------------------------------------- */
+
+.lcd-status {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  padding: 2px 6px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  min-height: 1.4em;
+}
+.lcd-status-left {
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  padding: 0 0.35em;
+  margin: 1px 0;
+  box-shadow: 0 0 6px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+.lcd-status-mid {
+  flex: 1;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lcd-status-title { font-weight: 700; }
+.lcd-status-context { font-weight: 400; opacity: 0.95; }
+.lcd-status-right { margin-left: 0.6em; }
+
+/* --- body ---------------------------------------------------------------------- */
+
+.lcd-body {
+  flex: 1;
+  padding: 4px 6px 2px;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 46vh;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lcd-dim, rgba(249, 194, 106, 0.6)) transparent;
+}
+
+/* --- bottom tabs ----------------------------------------------------------------- */
+
+.lcd-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 6px;
+  margin-top: auto;
+  border-top: 1px solid var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  min-height: 1.7em;
+}
+.lcd-tab {
+  font: inherit;
+  color: var(--lcd-fg, #f9c26a);
+  background: transparent;
+  border: 1px solid var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  border-bottom: none;
+  border-radius: 5px 5px 0 0;
+  padding: 0 0.55em;
+  margin-bottom: -1px;
+  line-height: 1.5;
+  cursor: default;
+  text-shadow: inherit;
+  white-space: nowrap;
+}
+button.lcd-tab { cursor: pointer; }
+.lcd-tab.right { margin-left: auto; }
+.lcd-tab.right ~ .lcd-tab.right { margin-left: 0; }
+.lcd-tab.active {
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  border-color: var(--lcd-inv-bg, #f9c26a);
+  text-shadow: none;
+  box-shadow: 0 0 7px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+button.lcd-tab:hover:not(.active) { background: rgba(249, 194, 106, 0.18); }
+button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96); outline-offset: -3px; }
+
+/* --- primitive LCD elements ------------------------------------------------------- */
+
+.lcd-inverse {
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  padding: 0 0.25em;
+  box-shadow: 0 0 5px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+.lcd-inverse.wide { padding: 0 0.5em; }
+
+.lcd-sep {
+  border-top: 1px dotted var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  margin: 3px 0;
+  position: relative;
+}
+.lcd-sep.titled { text-align: center; border-top: none; }
+.lcd-sep.titled::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0.62em;
+  border-top: 1px dotted var(--lcd-dim, rgba(249, 194, 106, 0.6));
+}
+.lcd-sep-title {
+  position: relative;
+  background: var(--lcd-bg, #c90f0a);
+  padding: 0 0.5em;
+}
+
+.lcd-patchband {
+  display: flex;
+  align-items: stretch;
+  margin: 3px 0;
+}
+.lcd-patchbank {
+  font-size: 1.5em;
+  line-height: 1;
+  padding: 0.1em 0.3em 0;
+  align-self: center;
+}
+.lcd-patchname {
+  flex: 1;
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  font-size: 1.65em;
+  line-height: 1.15;
+  padding: 0 0.35em;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: 0 0 9px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+.lcd-compact .lcd-patchname { font-size: 1.35em; }
+
+.lcd-chevron {
+  display: inline-block;
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  padding: 0 0.5em 0 0.4em;
+  clip-path: polygon(0 0, calc(100% - 0.45em) 0, 100% 50%, calc(100% - 0.45em) 100%, 0 100%);
+  font-size: 0.92em;
+}
+.lcd-chevron.dotted {
+  background: transparent;
+  color: var(--lcd-fg, #f9c26a);
+  text-shadow: inherit;
+  border: 1px dotted var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  clip-path: none;
+}
+
+/* --- spec field rows (the editable grid inside the LCD) ----------------------------- */
+
+.classic-group { margin: 2px 0 4px; }
+.classic-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+}
+.classic-group-label {
+  font-weight: 700;
+  color: var(--lcd-fg-bright, #ffdc96);
+}
+.classic-group-label::after {
+  content: "";
+  display: inline-block;
+  width: 2em;
+  margin-left: 0.5em;
+  vertical-align: middle;
+  border-top: 1px dotted var(--lcd-dim, rgba(249, 194, 106, 0.6));
+}
+.classic-fields {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.4em;
+  padding-left: 1.2em;
+}
+.classic-group-head + .classic-fields { margin-top: 1px; }
+
+.classic-field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  padding: 0.5px 0.2em;
+  white-space: nowrap;
+}
+.classic-field.selectable { cursor: pointer; border-radius: 2px; }
+.classic-field.selectable:hover { background: rgba(249, 194, 106, 0.12); }
+.classic-field.cursor {
+  background: rgba(249, 194, 106, 0.08);
+  outline: 1px dotted var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  outline-offset: -1px;
+}
+.classic-flabel { opacity: 0.92; font-weight: 400; }
+.classic-fvalue { min-width: 2.2em; text-align: right; }
+.classic-field.cursor .classic-fvalue {
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  padding: 0 0.2em;
+  box-shadow: 0 0 5px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+.classic-funit { opacity: 0.75; font-weight: 400; font-size: 0.9em; }
+.classic-readonly-note {
+  opacity: 0.7;
+  font-weight: 400;
+  font-size: 0.86em;
+}
+
+/* native inputs inside rows — kept, but dressed in pixels */
+.classic-field select,
+.classic-field input[type="number"],
+.classic-menu-input {
+  font: inherit;
+  color: var(--lcd-fg-bright, #ffdc96);
+  background: rgba(80, 5, 0, 0.45);
+  border: 1px solid var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  border-radius: 2px;
+  padding: 0 0.2em;
+  max-width: 14em;
+  text-shadow: none;
+}
+.classic-field select:focus-visible,
+.classic-field input:focus-visible,
+.classic-menu-input:focus-visible {
+  outline: 1px solid var(--lcd-fg-bright, #ffdc96);
+}
+.classic-field input[type="number"] { width: 4.5em; }
+.classic-field input[type="checkbox"] {
+  appearance: none;
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0 0.15em 0 0;
+  vertical-align: -0.1em;
+  border: 1px solid var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+.classic-field input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background: var(--lcd-fg, #f9c26a);
+  clip-path: polygon(14% 44%, 0 65%, 42% 100%, 100% 16%, 82% 0%, 40% 66%);
+}
+.classic-field input[type="checkbox"]:focus-visible { outline: 1px solid var(--lcd-fg-bright, #ffdc96); }
+
+/* --- inventory / placeholder blocks ------------------------------------------------- */
+
+.classic-inventory {
+  border: 1px dotted var(--lcd-dim, rgba(249, 194, 106, 0.6));
+  margin: 4px 2px;
+  padding: 4px 8px;
+  font-weight: 400;
+}
+.classic-inventory .classic-note { opacity: 0.85; font-size: 0.9em; white-space: normal; }
+
+/* performance-editor slider inventory (read-only, drawn like the panel page) */
+.classic-perfsliders {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 6px 4px 2px;
+}
+.classic-perfslider { flex: 1; text-align: center; min-width: 0; }
+.classic-perftrack {
+  position: relative;
+  height: 44px;
+  margin: 0 auto 2px;
+  width: 100%;
+  max-width: 54px;
+}
+.classic-perftrack::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 0; bottom: 0;
+  border-left: 2px solid var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  transform: translateX(-50%);
+}
+.classic-perfthumb {
+  position: absolute;
+  left: 8%; right: 8%;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 1px solid var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  background: var(--lcd-bg, #c90f0a);
+  padding: 0 1px;
+  font-size: 0.9em;
+}
+.classic-perflabel { font-size: 0.86em; white-space: nowrap; overflow: hidden; }
+
+/* --- PAGE MENU (inside the LCD, like the hardware) ------------------------------------- */
+
+.classic-menu-title {
+  text-align: center;
+  color: var(--lcd-fg-bright, #ffdc96);
+  margin: 2px 0 6px;
+}
+/* hardware layout is row-major: [Play] alone on row 1, then pages 1-9 filling
+   three columns — the component inserts two spacer cells after 'Play' */
+.classic-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 10px;
+  margin: 2px 10px 8px;
+}
+.classic-menu-item {
+  font: inherit;
+  text-align: center;
+  color: var(--lcd-fg, #f9c26a);
+  background: transparent;
+  border: 1px solid var(--lcd-edge, rgba(249, 194, 106, 0.85));
+  border-radius: 4px;
+  padding: 1px 4px;
+  cursor: pointer;
+  text-shadow: inherit;
+  white-space: nowrap;
+}
+.classic-menu-item:hover { background: rgba(249, 194, 106, 0.18); }
+.classic-menu-item.active {
+  background: var(--lcd-inv-bg, #f9c26a);
+  color: var(--lcd-inv-fg, #8f0a04);
+  text-shadow: none;
+  box-shadow: 0 0 7px var(--lcd-glow, rgba(255, 190, 90, 0.45));
+}
+.classic-menu-item:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96); outline-offset: -2px; }
+.classic-menu-item .classic-menu-idx { opacity: 0.75; margin-right: 0.5em; font-weight: 400; }
+
+/* --- hardware-style panel strip below the LCD ------------------------------------------- */
+
+.classic-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--panel-bg, #16171c);
+  border: 1px solid var(--panel-edge, #2c2f3a);
+  border-radius: 8px;
+  font-family: var(--lcd-font, "Courier New", ui-monospace, Menlo, monospace);
+}
+.classic-panel-group { display: flex; align-items: center; gap: 4px; }
+.classic-panel-group + .classic-panel-group { margin-left: 8px; }
+.classic-panel-spacer { flex: 1; }
+
+.classic-navbtn {
+  font: inherit;
+  font-weight: 700;
+  color: var(--panel-fg, #e8e9ec);
+  background: linear-gradient(180deg, #26282f, #1a1b21);
+  border: 1px solid #3a3d49;
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.classic-navbtn:hover:not(:disabled) { border-color: var(--panel-accent, #ff7a1a); color: var(--panel-accent, #ff7a1a); }
+.classic-navbtn:disabled { opacity: 0.35; cursor: default; }
+.classic-navbtn.active {
+  background: var(--panel-accent, #ff7a1a);
+  border-color: var(--panel-accent, #ff7a1a);
+  color: #14151a;
+}
+
+.classic-pagelabel { opacity: 0.75; font-size: 0.85em; min-width: 9em; }
+
+/* value-dial emulator */
+.classic-dial {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 240px;
+}
+.classic-dial-name {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+  font-size: 0.9em;
+}
+.classic-dial input[type="range"] {
+  flex: 1;
+  min-width: 70px;
+  accent-color: var(--panel-accent, #ff7a1a);
+}
+.classic-dial input[type="number"] {
+  width: 5.2em;
+  font: inherit;
+  color: var(--panel-fg, #e8e9ec);
+  background: #0f1014;
+  border: 1px solid var(--panel-edge, #2c2f3a);
+  border-radius: 5px;
+  padding: 4px 6px;
+}
+.classic-dial select {
+  font: inherit;
+  max-width: 16em;
+  color: var(--panel-fg, #e8e9ec);
+  background: #0f1014;
+  border: 1px solid var(--panel-edge, #2c2f3a);
+  border-radius: 5px;
+  padding: 4px 6px;
+}
+.classic-stepbtn {
+  font: inherit;
+  font-weight: 700;
+  width: 2.1em;
+  color: var(--panel-fg, #e8e9ec);
+  background: linear-gradient(180deg, #26282f, #1a1b21);
+  border: 1px solid #3a3d49;
+  border-radius: 6px;
+  padding: 5px 0;
+  cursor: pointer;
+  text-align: center;
+}
+.classic-stepbtn:hover:not(:disabled) { border-color: var(--panel-accent, #ff7a1a); color: var(--panel-accent, #ff7a1a); }
+.classic-stepbtn:disabled { opacity: 0.35; cursor: default; }
+
+.classic-density-toggle { margin-left: auto; }
+.classic-keyhelp { opacity: 0.55; font-size: 0.78em; white-space: nowrap; }
+
+/* checkbox rows inside the LCD use the inverted cursor as well */
+.classic-field.classic-check .classic-fvalue { min-width: 0; }

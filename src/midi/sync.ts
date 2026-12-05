@@ -12,6 +12,7 @@
  *   onto editor fields.
  */
 import { PatchEditor } from '../core/editor';
+import { FX_SLOTS, getEffect, readEffectParam, type EffectParam, type FxSlot } from '../core/effects';
 import { SPEC, isParam, type ParamField } from '../core/spec';
 import { decodeValue, Fn, Mode, parameterChange } from '../core/sysex';
 import type { MidiLink } from './link';
@@ -50,10 +51,21 @@ export function paramIndex(): Map<string, ParamField[]> {
 
 export interface SyncHandlers {
   onError?: (e: Error) => void;
-  /** a panel edit was applied to the editor */
+  /** a panel edit was applied to a normal spec field */
   onRemote?: (pc: ParamChangeMsg, fields: ParamField[]) => void;
+  /** a panel edit was applied to a dynamic effect-block parameter */
+  onRemoteEffect?: (pc: ParamChangeMsg, slot: FxSlot, param: EffectParam) => void;
   /** a func 41 arrived for a parameter with no editable field (e.g. CATEGORY is unmappable) */
   onUnhandled?: (pc: ParamChangeMsg) => void;
+}
+
+const fxSlotByBlockPara = new Map<number, FxSlot>(
+  (Object.entries(FX_SLOTS) as [FxSlot, (typeof FX_SLOTS)[FxSlot]][]).map(([slot, cfg]) => [cfg.blockPara, slot]),
+);
+
+function currentFxParam(editor: PatchEditor, slot: FxSlot, sub: number): EffectParam | undefined {
+  const type = editor.data[FX_SLOTS[slot].typeByte]!;
+  return getEffect(type)?.params.find((p) => p.sub === sub);
 }
 
 /**
@@ -70,12 +82,25 @@ export function attachLiveSync(
   let applyingRemote = false;
 
   const offEdit = editor.subscribe((change) => {
-    if (applyingRemote || !change.field) return;
+    if (applyingRemote) return;
     try {
-      const f = change.field;
-      if (!f.para || !Array.isArray(f.para)) return;
-      const [id, sub] = f.para as number[];
-      link.send(parameterChange(channel, mode, id, sub, editor.getField(f)));
+      if (change.field) {
+        const f = change.field;
+        if (!f.para || !Array.isArray(f.para)) return;
+        const [id, sub] = f.para as number[];
+        link.send(parameterChange(channel, mode, id, sub, editor.getField(f)));
+      }
+      if (change.effect?.param) {
+        const { slot, param } = change.effect;
+        const value = readEffectParam(editor.data, FX_SLOTS[slot].base, param);
+        link.send(parameterChange(channel, mode, FX_SLOTS[slot].blockPara, param.sub, value));
+      } else if (change.effect?.typeChanged) {
+        // setEffectType is not used by the current UI (effect-type fields transmit as normal
+        // TABLE-1 params), but keep the core API live-capable. The hardware owns whatever
+        // dependent/default parameter normalization it performs after a type switch.
+        const cfg = FX_SLOTS[change.effect.slot];
+        link.send(parameterChange(channel, mode, cfg.typePara[0], cfg.typePara[1], editor.data[cfg.typeByte]!));
+      }
     } catch (e) {
       handlers.onError?.(e as Error);
     }
@@ -84,6 +109,28 @@ export function attachLiveSync(
   const offMidi = link.onMessage((msg) => {
     const pc = parseParamChange(msg);
     if (!pc || pc.mode !== mode) return;
+
+    const fxSlot = fxSlotByBlockPara.get(pc.id);
+    if (fxSlot) {
+      const param = currentFxParam(editor, fxSlot, pc.sub);
+      if (!param) {
+        handlers.onUnhandled?.(pc);
+        return;
+      }
+      applyingRemote = true;
+      try {
+        if (readEffectParam(editor.data, FX_SLOTS[fxSlot].base, param) !== pc.value) {
+          editor.setEffectParam(fxSlot, param, pc.value, { coalesce: true });
+        }
+      } catch (e) {
+        handlers.onError?.(e as Error);
+      } finally {
+        applyingRemote = false;
+      }
+      handlers.onRemoteEffect?.(pc, fxSlot, param);
+      return;
+    }
+
     const fields = paramIndex().get(`${pc.id},${pc.sub}`);
     if (!fields?.length) {
       handlers.onUnhandled?.(pc);

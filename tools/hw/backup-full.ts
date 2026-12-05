@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { splitSyx, parseDump, req, type DumpKind } from '../../src/core/sysex';
+import { splitSyx, parseDump, req, isDumpFn, type DumpKind } from '../../src/core/sysex';
 import { patchesFromDump, patchName, slotCount } from '../../src/core/model';
 
 const DEST = 'microX SOUND';
@@ -64,7 +64,8 @@ async function main() {
       let parsed = 0;
       let bytes = 0;
       let detail = '';
-      for (const m of msgs) {
+      const dumpMsgs = msgs.filter((m) => isDumpFn(m[4] ?? -1));
+      for (const m of dumpMsgs) {
         bytes += m.length;
         const d = parseDump(m);
         const patches = patchesFromDump(d);
