@@ -45,6 +45,23 @@
   min-width: 150px;
 }
 
+/* standalone curve widgets — the same drawings, but with room to read them */
+.viz-standalone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.viz-standalone > .viz-frame {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.viz-standalone.viz-trio > .viz-frame {
+  flex: 1 1 240px;
+}
+.viz-standalone .viz-svg {
+  height: 118px;
+}
+
 .viz-frame {
   margin: 0;
   min-width: 0;

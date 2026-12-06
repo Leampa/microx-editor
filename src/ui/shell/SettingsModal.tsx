@@ -4,13 +4,13 @@
  * vertical tab list with arrow-key navigation (horizontal strip on narrow screens).
  */
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { DragEvent, ReactNode } from 'react';
 import { ThemeSettings } from '../design/theme';
 import { Switch } from '../design/Switch';
 import { usePrefs, setPref, fieldKey } from './prefs';
 import { pinnedParamOptions } from './AppHeader';
 import { PROJECT_LINKS } from './projectLinks';
-import { useModuleLayout, setModuleHidden, resetModuleLayout } from '../design/ModuleGrid';
+import { useModuleLayout, setModuleHidden, resetModuleLayout, moveModule, moveModuleRelative } from '../design/ModuleGrid';
 import { MODERN_LAYOUT_KEY, MODERN_MODULES } from '../modern/ModernWorkspace';
 import { SPEC, isParam } from '../../core/spec';
 import type { MidiPortInfo } from '../../midi/link';
@@ -101,10 +101,135 @@ function PinnedParamSelect(): ReactNode {
   );
 }
 
+/** Reading-order aware before/after decision for a layout-map tile. */
+function insertionBefore(x: number, y: number, rect: DOMRect): boolean {
+  const midY = rect.top + rect.height / 2;
+  const midX = rect.left + rect.width / 2;
+  const sameRow = Math.abs(y - midY) < rect.height / 2;
+  if (sameRow) return x < midX;
+  return y < midY;
+}
+
+/** Miniature of the real module packing: fixed three columns, wide tiles span a full row. */
+function WorkspaceLayoutMap(): ReactNode {
+  const moduleRefs = MODERN_MODULES;
+  const layout = useModuleLayout(MODERN_LAYOUT_KEY, moduleRefs);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; before: boolean } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+
+  const endDrag = () => {
+    setDragId(null);
+    setDropTarget(null);
+  };
+
+  const moveOne = (id: string, delta: -1 | 1) => {
+    const mod = MODERN_MODULES.find((m) => m.id === id);
+    moveModule(MODERN_LAYOUT_KEY, moduleRefs, id, delta);
+    setAnnouncement(`${mod?.title ?? id} moved ${delta < 0 ? 'earlier' : 'later'}`);
+  };
+
+  const onTileDragOver = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+    if (!dragId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragId === targetId) {
+      setDropTarget(null);
+      return;
+    }
+    const before = insertionBefore(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+    setDropTarget({ id: targetId, before });
+    moveModuleRelative(MODERN_LAYOUT_KEY, moduleRefs, dragId, targetId, before);
+  };
+
+  return (
+    <>
+      <div className="mx-sr-only" aria-live="polite">{announcement}</div>
+      <div className="set-layout-map" role="list" aria-describedby="set-layout-caption">
+        {layout.order.map((id) => {
+          const mod = MODERN_MODULES.find((m) => m.id === id);
+          if (!mod) return null;
+          const hidden = layout.hidden.includes(id);
+          const pos = layout.order.indexOf(id);
+          const dropClass = dropTarget && dropTarget.id === id && dragId
+            ? dropTarget.before ? ' set-layout-drop-before' : ' set-layout-drop-after'
+            : '';
+          return (
+            <div
+              key={id}
+              role="listitem"
+              tabIndex={0}
+              aria-label={`${mod.title}, position ${pos + 1} of ${layout.order.length}${hidden ? ', hidden' : ''}. Use arrow keys to reorder.`}
+              className={`set-layout-tile${mod.wide ? ' set-layout-wide' : ''}${hidden ? ' set-layout-hidden' : ''}${dragId === id ? ' set-layout-dragging' : ''}${dropClass}`}
+              onDragOver={(e) => onTileDragOver(e, id)}
+              onDrop={(e) => {
+                e.preventDefault();
+                endDrag();
+              }}
+              onKeyDown={(e) => {
+                if (e.target instanceof HTMLElement && e.target.closest('.mx-switch')) return;
+                if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  moveOne(id, -1);
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  moveOne(id, 1);
+                }
+              }}
+            >
+              <div className="set-layout-tile-top">
+                <button
+                  type="button"
+                  className="set-layout-grip"
+                  title="Drag to reorder — arrow keys move the module when focused"
+                  aria-label={`Reorder ${mod.title}`}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    const tile = e.currentTarget.closest('.set-layout-tile');
+                    if (tile instanceof HTMLElement) {
+                      const rect = tile.getBoundingClientRect();
+                      try {
+                        e.dataTransfer.setDragImage(tile, e.clientX - rect.left, e.clientY - rect.top);
+                      } catch {
+                        /* some browsers restrict setDragImage — default image is fine */
+                      }
+                    }
+                    setDragId(id);
+                  }}
+                  onDragEnd={endDrag}
+                >
+                  <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true">
+                    {[0, 1, 2].map((row) =>
+                      [0, 1].map((col) => (
+                        <circle key={`${row}-${col}`} cx={2.5 + col * 5} cy={2 + row * 5} r="1.25" />
+                      )),
+                    )}
+                  </svg>
+                </button>
+                {mod.wide && <span className="set-layout-span">wide</span>}
+              </div>
+              <div className="set-layout-tile-bottom">
+                <span className="set-layout-title">{mod.title}</span>
+                <Switch
+                  size="sm"
+                  checked={!hidden}
+                  onChange={(on) => setModuleHidden(MODERN_LAYOUT_KEY, id, !on, moduleRefs)}
+                  label={<span className="mx-sr-only">{mod.title} visibility</span>}
+                  title={hidden ? `Show ${mod.title}` : `Hide ${mod.title}`}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 function WorkspaceSection(): ReactNode {
   const prefs = usePrefs();
-  const ids = MODERN_MODULES.map((m) => m.id);
-  const layout = useModuleLayout(MODERN_LAYOUT_KEY, ids);
   return (
     <div className="set-section-body">
       <PinnedParamSelect />
@@ -116,24 +241,12 @@ function WorkspaceSection(): ReactNode {
           aria-labelledby="confirm-discard-label"
         />
       </div>
-      <div className="set-subhead">Module visibility</div>
-      <div className="set-modules">
-        {layout.order.map((id) => {
-          const mod = MODERN_MODULES.find((m) => m.id === id);
-          if (!mod) return null;
-          const hidden = layout.hidden.includes(id);
-          return (
-            <div key={id} className="set-module-row">
-              <Switch
-                size="sm"
-                checked={!hidden}
-                onChange={(on) => setModuleHidden(MODERN_LAYOUT_KEY, id, !on)}
-                label={mod.title}
-              />
-            </div>
-          );
-        })}
-      </div>
+      <div className="set-subhead">Workspace layout map</div>
+      <p className="set-note dim" id="set-layout-caption">
+        Modules flow left→right, then wrap to the next row — wide modules take a full row.
+        Drag tiles to reorder the real workspace; use each tile’s switch to show or hide it.
+      </p>
+      <WorkspaceLayoutMap />
       <div className="set-actions">
         <button type="button" className="mx-btn mx-btn-small" onClick={() => resetModuleLayout(MODERN_LAYOUT_KEY)}>
           Reset layout
