@@ -79,19 +79,25 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
   const special = ui.specials?.find(([v]) => v === value)?.[1];
   const format = (v: number) => ui.specials?.find(([x]) => x === v)?.[1] ?? `${v}${typeof ui.unit === 'string' ? ui.unit : ''}`;
   if (!compact && r.max - r.min <= 130) {
+    // column layout: label row (ellipsized text + info button) above the knob —
+    // never clipped, and the info popover must be able to escape the cell
     return (
       <span className="mfield knobfield" title={title}>
-        <Knob value={value} min={r.min} max={r.max} onChange={set} label={label} size={47} bipolar={r.min < 0} format={format} />
-        {perfHint && <InfoButton>{perfHint}</InfoButton>}
+        <span className="mflabel knoblab-row">
+          <span className="knoblab-text">{label}</span>
+          {perfHint && <InfoButton>{perfHint}</InfoButton>}
+        </span>
+        <Knob value={value} min={r.min} max={r.max} onChange={set} title={label} size={47} bipolar={r.min < 0} format={format} />
       </span>
     );
   }
+  const sliderText = special ?? format(value);
   return (
     <label className="mfield sliderfield" title={title}>
-      <span className="mflabel">{label}{perfHint && <InfoButton>{perfHint}</InfoButton>}</span>
+      <span className="mflabel"><span className="mf-text">{label}</span>{perfHint && <InfoButton>{perfHint}</InfoButton>}</span>
       <span className="mfslider"><input type="range" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} />
       <input type="number" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} /></span>
-      <span className="mfvalue">{special ?? format(value)}</span>
+      {sliderText !== String(value) && <span className="mfvalue">{sliderText}</span>}
     </label>
   );
 }
