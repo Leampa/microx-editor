@@ -6,7 +6,9 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 ## Status
 - **P0: complete** (committed locally, see Commits).
 - **P1 (partial): parametric visualizers + arp live-write banner — complete** (committed locally).
-- Remaining P1/P2: see "Pending" below.
+- **P1 batch 2: complete** (layout map, curve widgets, categories, session persistence, joystick, sequencer foundation).
+- **Connect pipeline VALIDATED ON REAL HARDWARE** 2026-12-05 (see Verification).
+- Remaining: see "Pending" below.
 
 ## Baseline verification (before any change)
 - `git status`: clean, `UXRefactor...origin/UXRefactor`, HEAD `850f9d0`.
@@ -83,19 +85,51 @@ ACU usage cannot be measured from inside the agent environment → conservative 
   white/black/night, compact density. No horizontal overflow.
 - **Not validated**: real Web MIDI pipeline in Chrome, live sync LED/toasts, hardware. Requires the user.
 
+## Done (P1, batch 2)
+1. **Knob/InfoButton fix**: knob fields are column layout with ellipsized label row; `.mflabel` rows hosting an
+   InfoButton no longer clip the popover (the popover was completely invisible before — root cause of the user's report).
+   Slider fields no longer duplicate the raw value under the number input.
+2. **Layout map**: Customize removed from the grid toolbar; Settings → Workspace now has a 3-column drag-and-drop
+   map (wide modules span full rows) writing live to the shared layout store; keyboard reorder + visibility switches.
+3. **Curve widgets**: `viz-filter1/2`, `viz-amp`, `viz-mod` as wide modules, `defaultHidden` until enabled in the map.
+   Embedded VizPanels unchanged.
+4. **Librarian categories**: real names decoded from the backup's global data (program cat names at global bytes 328-583,
+   combination 584-839). Validated: Kombat A000=12 MotionSynth + video examples; Groovy Monsters combi=13 Complex & SE.
+   Video grid is column-major. Filter chips + per-row category + search matches category.
+5. **Session persistence**: autosave dirty editor to `minix-sync:session` (1 s debounce) + restore banner;
+   export/import patch as single fn-0x40 edit-buffer `.syx` (import rejects full backups with librarian-directed error);
+   "⇪ synth RAM" push button (guarded, skips confirm when pushing the same bytes already open).
+6. **Joystick**: X=pitch bend (springs to center), Y+=CC1, Y-=CC2; ~30/s throttle; keyboard arrows; channel messages only.
+7. **Step sequencer foundation** (`src/ui/seq/`, self-contained, no core/midi imports — reusable):
+   `types`/`engine` (25ms tick, 100ms lookahead, swing, tie-overlap handling, panic-on-stop, tempo-continuous) /
+   `recorder` (overdub quantize) / `SeqGrid` (paint/erase/velocity-drag, Korg note names) / `StepSequencer` (transport,
+   persisted in `minix-sync:seq`). Design doc: `docs/step-sequencer-design.md`.
+   Validated offline: `npx tsx tools/test-seq.ts` — all pass.
+   Module `seq` in modern mode; sequencer playback validated silent-safe offline.
+   CAVEAT documented in module info: synth arp output notes also arrive in the input stream and would be recorded.
+
+## HARDWARE VALIDATION 2026-12-05 (headless Chrome, permission granted via CDP, real microX fw 1.0.0b4 ch1)
+- Auto-connect fired on load: inquiry → mode & state (PROG EDIT) → 444-byte dump "TranceBellPad" → editor open.
+- Log confirmed: "synth confirmed in PROG EDIT — live sync is bidirectional", toasts fired, LED = live sync.
+- No parameters written; mode change to PROG EDIT is RAM-only. Screenshot: /tmp/minix-shots/v5-hardware-connect.png.
+
 ## Pending (ordered)
-1. P1 — arp grid deep redesign (zoom/density, drag-paint velocity/gate lanes, note-name row labels) inside
+1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
+   pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
+2. P1 — arp grid deep redesign (zoom/density, drag-paint velocity/gate lanes, note-name row labels) inside
    `src/ui/arp/ArpPatternViewer.tsx` — respect select/paint, clear, blank melodic/rhythm, fixed tone pitches, restart arp.
-2. P1 — test keyboard character (key depth, web/MIDI-in/both states, octave/velocity/latch controls, scan-zone legibility).
-3. P1 — PERF rail polish (fixed 286 px width; collapse below ~900 px).
-4. Polish — knob cells that also carry an InfoButton clip their label slightly (e.g. pitch EG ATTACK/RELEASE TIME);
-   move the (i) under/beside the label in `SmartField`.
-5. Viz — optionally a tab-aware viz (OSC2 LFOs in Modulation), Guitar/Triangle Random shapes if documented.
+3. P1 — test keyboard character (key depth, web/MIDI-in/both states, octave/velocity/latch controls, scan-zone legibility).
+4. P1 — PERF rail polish (fixed 286 px width; collapse below ~900 px).
+5. DONE — knob label/info clip fixed in dc91a2a.
+6. Viz — optionally a tab-aware viz (OSC2 LFOs in Modulation), Guitar/Triangle Random shapes if documented.
+7. P2 — true free-position "tetris" layout (the map is order-based packing, by design for now).
 2. P2 — responsive finesse, micro-interactions, classic polish, mobile docs.
 
 ## Commits
 - `03d5dfa` mIniX Sync P0: one-click connect pipeline, sticky header, settings modal, workspace UX
 - `f01a32b` mIniX Sync P1: parametric EG/LFO/filter visualizers and arp live-write banner
+- `dc91a2a` Fix knob field layout: labels visible, info popovers no longer clipped
+- `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
 - (this log update)
 
 ## Next session (cheap model)
