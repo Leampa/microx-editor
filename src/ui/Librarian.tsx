@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { slotLabelOf, type Library } from '../core/library';
 import { patchName, type Patch } from '../core/model';
+import { readFavorites, toggleFavorite, type FavoriteEntry } from './shell/profile';
 
 interface Props {
   library: Library | null;
@@ -88,6 +89,10 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [favorites, setFavorites] = useState<FavoriteEntry[]>(() => readFavorites());
+  const favKeys = useMemo(() => new Set(favorites.map((f) => f.key)), [favorites]);
+  const favKeyOf = (p: Patch) => `${p.kind}:${slotLabelOf(p)}`;
+  const onToggleFav = (p: Patch) => setFavorites(toggleFavorite({ key: favKeyOf(p), name: patchName(p) }));
 
   const categories = useMemo(() => {
     if (kind !== 'program' && kind !== 'combination') return [];
@@ -100,7 +105,9 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
     if (!library) return [];
     const q = query.trim().toLowerCase();
     return library.patches.filter((p) => {
-      if (p.kind !== kind) return false;
+      if (kind === 'favorites') {
+        if (!favKeys.has(favKeyOf(p))) return false;
+      } else if (p.kind !== kind) return false;
       const ci = categoryIndex(p);
       if (categoryFilter !== 'all' && ci !== Number(categoryFilter)) return false;
       if (!q) return true;
@@ -108,7 +115,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
       const haystack = `${patchName(p)} ${cat?.full ?? ''} ${cat?.short ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [library, kind, query, categoryFilter, categories]);
+  }, [library, kind, query, categoryFilter, categories, favKeys]);
 
   if (!library) {
     return (
@@ -128,6 +135,9 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
             {k} <span className="dim">{library.counts[k]}</span>
           </button>
         ))}
+        <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
+          favorites <span className="dim">{favorites.length}</span>
+        </button>
       </nav>
       <div className="lib-toolbar">
         <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -151,7 +161,13 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
           const cat = ci == null ? undefined : categories[ci];
           return (
             <div className="patchrow" key={`${p.kind}-${p.index}-${i}`}>
-              <span className="dim slot">{slotLabelOf(p)}</span>
+              <button
+                type="button"
+                className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
+                aria-pressed={favKeys.has(favKeyOf(p))}
+                title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
+                onClick={() => onToggleFav(p)}
+              />
               <span className="name">{patchName(p)}</span>
               <span className={`cat${cat ? '' : ' empty'}`} title={cat ? `${ci}: ${cat.full}` : undefined}>{cat?.short ?? ''}</span>
               {p.kind === 'arpPattern' && onOpenArp
@@ -164,6 +180,9 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
           );
         })}
         {shown.length > 400 && <p className="dim">…and {shown.length - 400} more — refine the search</p>}
+        {kind === 'favorites' && (
+          <p className="dim lib-favnote">favorites live in this browser's storage — clearing site data erases them. Export a profile file from Settings → Backup/SysEx to keep or share them.</p>
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ import { MODERN_LAYOUT_KEY, MODERN_MODULES } from '../modern/ModernWorkspace';
 import { SPEC, isParam } from '../../core/spec';
 import type { MidiPortInfo } from '../../midi/link';
 import type { BackupStepProgress, BackupResult } from '../../midi/session';
+import { exportProfile, importProfileText } from './profile';
 
 export type SettingsSection = 'appearance' | 'workspace' | 'device' | 'backup' | 'project';
 
@@ -307,6 +308,7 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
 
 function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
   return (
     <div className="set-section-body">
       <p className="set-note">
@@ -359,6 +361,34 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
       <p className="set-note dim">
         Importing a .syx only loads it into this browser for browsing/offline editing.
         Nothing is written to the synth.
+      </p>
+      <div className="set-subhead">App profile (browser data)</div>
+      <div className="set-actions">
+        <button type="button" onClick={exportProfile} title="download every app preference as one versioned JSON file: favorites, sequencer slots and sketches, module layouts, visualizer state, settings">
+          Export profile (.json)
+        </button>
+        <label className="set-importlbl" title="restore a previously exported profile — merges, never deletes what the file does not mention">
+          Import profile
+          <input
+            type="file"
+            accept="application/json,.json"
+            className="mx-sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              void f.text().then((text) => {
+                const r = importProfileText(text);
+                setProfileMsg(r ? `Profile restored (${r.restored} keys) — reload the app to apply everything.` : 'Not a valid mIniX profile file.');
+              });
+            }}
+          />
+        </label>
+      </div>
+      {profileMsg && <p className="set-note">{profileMsg}</p>}
+      <p className="set-note dim">
+        Favorites, sequencer slots, layouts and preferences live in this browser&apos;s storage.
+        Clearing site data erases them — the profile file is the backup you keep or share.
       </p>
     </div>
   );

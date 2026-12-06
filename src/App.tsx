@@ -64,8 +64,9 @@ export default function App() {
   const [perfCC, setPerfCC] = useState<Record<number, number>>({});
   const [arpCtl, setArpCtl] = useState<Record<string, number>>({});
   const [notesIn, setNotesIn] = useState<Record<number, { velocity: number; channel: number; at: number }>>({});
-  const [noteOnEvents, setNoteOnEvents] = useState<{ note: number; velocity: number; channel: number; at: number; perfAt: number }[]>([]);
-  const [noteOffEvents, setNoteOffEvents] = useState<{ note: number; channel: number; at: number; perfAt: number }[]>([]);
+  const noteEventIdRef = useRef(0);
+  const [noteOnEvents, setNoteOnEvents] = useState<{ id: number; note: number; velocity: number; channel: number; at: number; perfAt: number }[]>([]);
+  const [noteOffEvents, setNoteOffEvents] = useState<{ id: number; note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
   const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
@@ -150,10 +151,13 @@ export default function App() {
             if (on) {
               const at = Date.now();
               // perfAt shares the performance clock with the sequencer engine (recording
-              // quantization needs it); `at` stays wall-clock for the arp probe visualizers
-              setNoteOnEvents((events) => [...events.slice(-400), { note, velocity, channel, at, perfAt: performance.now() }]);
+              // quantization needs it); `at` stays wall-clock for the arp probe visualizers.
+              // id is monotonic — consumers watermark by id, immune to the slice(-400) cap
+              const id = ++noteEventIdRef.current;
+              setNoteOnEvents((events) => [...events.slice(-400), { id, note, velocity, channel, at, perfAt: performance.now() }]);
             } else {
-              setNoteOffEvents((events) => [...events.slice(-400), { note, channel, at: Date.now(), perfAt: performance.now() }]);
+              const id = ++noteEventIdRef.current;
+              setNoteOffEvents((events) => [...events.slice(-400), { id, note, channel, at: Date.now(), perfAt: performance.now() }]);
             }
             setNotesIn((m) => {
               if (on) return { ...m, [note]: { velocity, channel, at: Date.now() } };

@@ -939,3 +939,9 @@
 .log-details[open] summary {
   margin-bottom: 6px;
 }
+
+.set-importlbl {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 10px; font-size: 11px;
+}
+.set-importlbl:hover { border-color: var(--mx-accent); }

@@ -229,5 +229,31 @@ console.log('recorder durations');
   assert((notesAt(pattern, st2).find((n) => n.note === 72)?.gate ?? 0) >= 2, 'disarm finalizes held notes');
   engine.dispose();
 }
+
+// chord snap: tones spread across a step boundary within 40 ms must land on the same step
+{
+  console.log('recorder chord snap');
+  let now = 0;
+  const host: SeqHost = { send: () => undefined, now: () => now };
+  const engine = new SeqEngine(host, { autoClock: false });
+  let pattern: SeqPattern = emptyPattern(16, 4);
+  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (p) => { pattern = p; } });
+  engine.setTempo(120); // step = 125 ms; boundary at pos x.5
+  rec.arm();
+  engine.play();
+  // first tone at pos 3.48 → step 3; second tone 20 ms later at pos 3.64 → nearest would be step 4
+  now = 435; // pos 3.48
+  rec.handleNoteOn(60, 100, 435);
+  now = 455; // pos 3.64 — across the nearest-step boundary but inside the chord window
+  rec.handleNoteOn(64, 100, 455);
+  assert(hasNote(pattern, 3, 60) && hasNote(pattern, 3, 64), 'chord tones across the step boundary snap together');
+  assert(!hasNote(pattern, 4, 64), 'no splatter on the next step');
+  // a fast line note well outside the window is NOT snapped
+  now = 560; // pos 4.48 — 105 ms after the last onset
+  rec.handleNoteOn(67, 100, 560);
+  assert(hasNote(pattern, 4, 67), 'fast line notes still quantize on their own');
+  engine.dispose();
+}
+
 console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine + recorder checks passed');
 process.exit(failures ? 1 : 0);
