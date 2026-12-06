@@ -113,6 +113,18 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 - Log confirmed: "synth confirmed in PROG EDIT — live sync is bidirectional", toasts fired, LED = live sync.
 - No parameters written; mode change to PROG EDIT is RAM-only. Screenshot: /tmp/minix-shots/v5-hardware-connect.png.
 
+## Done (sequencer deep work, user-requested)
+1. Tempo sync both ways with the program TEMPO the arp uses (byte 96, 40-240, func-41 RAM-only).
+   Hardware-verified headless: seq showed 137 = TranceBellPad tempo, badge ⇄ARP.
+2. Metronome: local WebAudio wood-click (FM1-inspired), beats + bar accent, scheduled ahead on the
+   audio clock from engine emission timestamps. Toggle in transport.
+3. Note duration capture in live rec: note-offs tracked per pitch, held time → gate (0.25-step quantize),
+   chords record whole, loop-wrap correct, edits-while-holding win, disarm finalizes.
+4. Sustained notes visible as tails in the grid; edit mode + len brush + edit panel (length/velocity/delete).
+5. Critical clock fix: rec quantization used mixed clocks (Date.now vs performance.now) — events now carry perfAt.
+Tests: tools/test-seq.ts extended (duration/chord/wrap/restruck/edit-wins/disarm) — all pass.
+Hardware-verified screenshots: v6-seq-editmode.png.
+
 ## Pending (ordered)
 1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
    pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
@@ -130,6 +142,7 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 - `f01a32b` mIniX Sync P1: parametric EG/LFO/filter visualizers and arp live-write banner
 - `dc91a2a` Fix knob field layout: labels visible, info popovers no longer clipped
 - `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
+- (this batch) sequencer: tempo sync, metronome, duration capture, sustained-note editing
 - (this log update)
 
 ## Next session (cheap model)

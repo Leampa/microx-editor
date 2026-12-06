@@ -2,9 +2,11 @@
  * Piano-roll step grid for the sequencer.
  *
  * rows = chromatic pitch (Korg note naming: 0=C-1, 60=C4), columns = steps.
- * - click empty cell: add note (paint velocity); drag across cells paints
- * - click filled cell: erase; drag across filled cells erases
+ * - click empty cell: add note (paint velocity + brush length); drag across cells paints
+ * - click filled cell in paint mode: erase; drag across filled cells erases
  * - vertical drag starting on a filled cell: edit its velocity (fill height)
+ * - gates longer than one step draw a tail across the covered cells
+ * - edit mode: clicking a filled cell selects it for the edit panel instead of erasing
  * Cells expose note name + velocity in their title; focus + Space/Enter toggles.
  */
 import { useCallback, useRef, useState } from 'react';
@@ -15,12 +17,23 @@ import { addNote, hasNote, notesAt, removeNote } from './types';
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (n: number) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
 
+export interface SeqGridSelection {
+  step: number;
+  note: number;
+}
+
 export interface SeqGridProps {
   pattern: SeqPattern;
   onPattern: (p: SeqPattern) => void;
   /** continuous playhead position in steps (float) or null when stopped */
   playhead: number | null;
   paintVelocity: number;
+  /** brush length in steps for newly painted notes */
+  paintLen?: number;
+  /** paint: click toggles/paints. edit: clicking a filled cell selects it instead of erasing */
+  mode?: 'paint' | 'edit';
+  selected?: SeqGridSelection | null;
+  onSelect?: (sel: SeqGridSelection | null) => void;
   /** pitch rows visible, high→low (default C6..C2 window) */
   topNote?: number;
   rowCount?: number;
@@ -28,13 +41,17 @@ export interface SeqGridProps {
   stepWidth?: number;
 }
 
-type DragMode = 'paint' | 'erase' | 'velocity' | null;
+type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | null;
 
 export function SeqGrid({
   pattern,
   onPattern,
   playhead,
   paintVelocity,
+  paintLen = 1,
+  mode = 'paint',
+  selected = null,
+  onSelect,
   topNote = 84,
   rowCount = 36,
   stepWidth = 26,
@@ -43,21 +60,27 @@ export function SeqGrid({
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
 
   const apply = useCallback((step: number, note: number) => {
-    const mode = drag.current.mode;
-    if (mode === 'paint') {
+    const m = drag.current.mode;
+    if (m === 'paint') {
       if (!hasNote(pattern, step, note)) {
-        onPattern(addNote(pattern, step, { note, velocity: paintVelocity, gate: 1 }));
+        onPattern(addNote(pattern, step, { note, velocity: paintVelocity, gate: paintLen }));
       }
-    } else if (mode === 'erase') {
+    } else if (m === 'erase') {
       if (hasNote(pattern, step, note)) onPattern(removeNote(pattern, step, note));
     }
-  }, [pattern, onPattern, paintVelocity]);
+  }, [pattern, onPattern, paintVelocity, paintLen]);
 
   const cellDown = (e: React.PointerEvent, step: number, note: number) => {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const filled = hasNote(pattern, step, note);
     const existing = notesAt(pattern, step).find((n) => n.note === note);
+    if (mode === 'edit' && filled) {
+      // edit mode: plain click selects; vertical drag still edits velocity in place
+      drag.current = { mode: 'select', startY: e.clientY, startVel: existing?.velocity ?? paintVelocity, step, note };
+      onSelect?.({ step, note });
+      return;
+    }
     drag.current = {
       mode: filled ? 'velocity' : 'paint',
       startY: e.clientY,
@@ -70,8 +93,8 @@ export function SeqGrid({
 
   const cellEnter = (e: React.PointerEvent, step: number, note: number) => {
     if (!drag.current.mode || e.buttons === 0) return;
-    if (drag.current.mode === 'velocity') {
-      // vertical velocity editing continues even across cells — pitch/step pinned to origin
+    if (drag.current.mode === 'velocity' || drag.current.mode === 'select') {
+      // velocity editing continues even across cells — pitch/step pinned to origin
       return;
     }
     apply(step, note);
@@ -79,7 +102,7 @@ export function SeqGrid({
 
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
-    if (d.mode !== 'velocity') return;
+    if (d.mode !== 'velocity' && d.mode !== 'select') return;
     const dy = d.startY - e.clientY;
     if (Math.abs(dy) < 2) return;
     const vel = Math.min(Math.max(Math.round(d.startVel + dy), 1), 127);
@@ -109,8 +132,12 @@ export function SeqGrid({
   const cellKey = (e: React.KeyboardEvent, step: number, note: number) => {
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
+      if (mode === 'edit' && hasNote(pattern, step, note)) {
+        onSelect?.({ step, note });
+        return;
+      }
       if (hasNote(pattern, step, note)) onPattern(removeNote(pattern, step, note));
-      else onPattern(addNote(pattern, step, { note, velocity: paintVelocity, gate: 1 }));
+      else onPattern(addNote(pattern, step, { note, velocity: paintVelocity, gate: paintLen }));
     }
   };
 
@@ -134,18 +161,23 @@ export function SeqGrid({
               {steps.map((step) => {
                 const n = notesAt(pattern, step).find((x) => x.note === note);
                 const editing = velEdit && velEdit.step === step && velEdit.note === note;
+                const sel = selected && selected.step === step && selected.note === note;
                 return (
                   <button
                     key={step}
                     type="button"
                     tabIndex={-1}
-                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${editing ? ' seq-editing' : ''}`}
-                    title={n ? `${noteName(note)} step ${step + 1} · vel ${n.velocity} · gate ${n.gate} — drag vertically for velocity, click to erase` : `${noteName(note)} step ${step + 1} — click or drag to paint`}
+                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${editing ? ' seq-editing' : ''}${sel ? ' seq-selected' : ''}`}
+                    title={n ? `${noteName(note)} step ${step + 1} · vel ${n.velocity} · len ${n.gate}${mode === 'edit' ? ' — click to select, drag vertically for velocity' : ' — drag vertically for velocity, click to erase'}` : `${noteName(note)} step ${step + 1} — click or drag to paint`}
                     onPointerDown={(e) => cellDown(e, step, note)}
                     onPointerEnter={(e) => cellEnter(e, step, note)}
                     onKeyDown={(e) => cellKey(e, step, note)}
                   >
-                    {n && <span className="seq-vel" style={{ height: `${(n.velocity / 127) * 100}%` }} />}
+                    {n && (
+                      <span className="seq-notebar" style={{ width: `${Math.max(1, n.gate) * stepWidth}px` }}>
+                        <span className="seq-vel" style={{ height: `${(n.velocity / 127) * 100}%` }} />
+                      </span>
+                    )}
                   </button>
                 );
               })}

@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, serializePattern, parsePattern, normalizePattern } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, type SeqPattern } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -150,5 +150,84 @@ const off = (note: number) => [0x80, note, 0];
   check('garbage json → null', parsePattern('{broken') === null);
 }
 
-console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine checks passed');
+// ---- recorder: durations, chords, loop wrap, finalize -----------------------------------------
+// assert(cond, msg) shim over check(name, cond) — argument order adapts the block below
+const assert = (cond: boolean, msg: string) => check(msg, cond);
+console.log('recorder durations');
+{
+  const sent: { bytes: number[]; at: number }[] = [];
+  let now = 0;
+  const host: SeqHost = { send: (b, at) => sent.push({ bytes: [...b], at: at ?? now }), now: () => now };
+  const engine = new SeqEngine(host, { autoClock: false });
+  let pattern: SeqPattern = emptyPattern(16, 4);
+  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (p) => { pattern = p; } });
+  engine.setPattern(pattern);
+  engine.setTempo(120); // step = 125 ms
+  rec.arm();
+  engine.play();
+
+  // hold C4 for ~2.5 steps: on at step 0, off 312 ms later
+  rec.handleNoteOn(60, 100, 0);
+  assert(hasNote(pattern, 0, 60), 'note-on commits immediately with provisional gate');
+  assert(notesAt(pattern, 0).find((n) => n.note === 60)?.gate === 1, 'provisional gate is 1');
+  now = 312;
+  rec.handleNoteOff(60, 312);
+  const g = notesAt(pattern, 0).find((n) => n.note === 60)?.gate;
+  assert(g === 2.5, `held duration becomes the gate (got ${g}, want 2.5)`);
+
+  // chord: three notes landing together all record on the same step, each with its own duration
+  now = 500; // position 4.0 steps exactly
+  rec.handleNoteOn(64, 90, 500);
+  rec.handleNoteOn(67, 95, 502);
+  rec.handleNoteOn(71, 85, 505);
+  assert(hasNote(pattern, 4, 64) && hasNote(pattern, 4, 67) && hasNote(pattern, 4, 71), 'chord notes all land on the same quantized step');
+  now = 660;
+  rec.handleNoteOff(64, 660);  // ~1.3 steps held
+  now = 1000;
+  rec.handleNoteOff(67, 1000); // ~4 steps held — sustained across the next beat
+  rec.handleNoteOff(71, 1000);
+  const g64 = notesAt(pattern, 4).find((n) => n.note === 64)?.gate;
+  const g67 = notesAt(pattern, 4).find((n) => n.note === 67)?.gate;
+  assert(g64 === 1.25, `short chord tone quantized to quarter steps (got ${g64})`);
+  assert(g67 === 4, `sustained chord tone keeps its long gate (got ${g67})`);
+
+  // loop wrap: note starting near the loop end and held across the boundary
+  now = 1900; // position 15.2 → quantizes to step 15
+  rec.handleNoteOn(62, 100, 1900);
+  assert(hasNote(pattern, 15, 62), 'note near loop end lands on the last step');
+  now = 2275; // position 18.2 — 3 steps later, across the wrap
+  rec.handleNoteOff(62, 2275);
+  const g62 = notesAt(pattern, 15).find((n) => n.note === 62)?.gate;
+  assert(g62 === 3.25, `duration across the loop wrap measured from the quantized start (got ${g62})`);
+
+  // restruck note: the first occurrence closes before the new one opens
+  now = 2500;
+  rec.handleNoteOn(65, 100, 2500);
+  now = 2700;
+  rec.handleNoteOn(65, 100, 2700); // restruck while still held — 1.6 steps after the first onset
+  now = 3000;
+  rec.handleNoteOff(65, 3000);
+  const step20 = ((20 % 16) + 16) % 16;
+  const first = notesAt(pattern, step20).find((n) => n.note === 65);
+  assert(first && first.gate === 1.5, `restruck note first occurrence got its real duration (got ${first?.gate}, want 1.5)`);
+
+  // user edits the provisional note before the off arrives: recorder must not fight the edit
+  now = 3500;
+  rec.handleNoteOn(69, 100, 3500);
+  const st = Math.round(3500 / 125) % 16;
+  pattern = addNote(pattern, st, { note: 69, velocity: 100, gate: 3 }); // user edits length while holding
+  now = 3800;
+  rec.handleNoteOff(69, 3800);
+  assert(notesAt(pattern, st).find((n) => n.note === 69)?.gate === 3, 'user edit wins over the recorded duration');
+
+  // disarm closes held notes
+  now = 4000;
+  rec.handleNoteOn(72, 100, 4000);
+  now = 4300;
+  rec.disarm(4300);
+  const st2 = Math.round(4000 / 125) % 16;
+  assert((notesAt(pattern, st2).find((n) => n.note === 72)?.gate ?? 0) >= 2, 'disarm finalizes held notes');
+  engine.dispose();
+}
+console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine + recorder checks passed');
 process.exit(failures ? 1 : 0);
