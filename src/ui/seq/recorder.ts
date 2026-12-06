@@ -34,6 +34,8 @@ export class SeqRecorder {
   private opts: SeqRecorderOptions;
   /** pitch → quantized start of the still-held note */
   private open = new Map<number, { step: number; absOn: number; velocity: number }>();
+  /** chord snap: the last committed onset — notes arriving within the window share its step */
+  private lastOn: { abs: number; atMs: number } | null = null;
 
   constructor(opts: SeqRecorderOptions) {
     this.opts = opts;
@@ -68,7 +70,13 @@ export class SeqRecorder {
     const pos = this.opts.engine.position(atMs);
     if (!Number.isFinite(pos) || pos < 0) return null;
     const len = this.opts.getPattern().length;
-    const abs = this.quantizeStep(pos);
+    // chord snap: real-world chord tones spread a few ms apart and plain nearest-step
+    // quantization splatters them across a step boundary. Notes within the window of the
+    // previous onset land on ITS step, so a chord records whole. 40 ms is well below a
+    // 16th at any playable tempo (125 ms at 120 bpm), so fast lines are unaffected.
+    const CHORD_WINDOW_MS = 40;
+    const abs = this.lastOn && atMs - this.lastOn.atMs <= CHORD_WINDOW_MS ? this.lastOn.abs : this.quantizeStep(pos);
+    this.lastOn = { abs, atMs };
     const step = ((abs % len) + len) % len;
     const vel = Math.min(Math.max(Math.round(velocity) || 100, 1), 127);
     // a re-struck pitch that is still open closes first, so its gate is not lost

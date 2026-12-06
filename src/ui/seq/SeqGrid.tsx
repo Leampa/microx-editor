@@ -39,6 +39,9 @@ export interface SeqGridProps {
   rowCount?: number;
   /** horizontal pixels per step (zoom) */
   stepWidth?: number;
+  /** step-entry cursor position (step recording) — highlighted column, header click repositions */
+  entryStep?: number | null;
+  onEntryStep?: (step: number) => void;
 }
 
 type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | null;
@@ -55,6 +58,8 @@ export function SeqGrid({
   topNote = 84,
   rowCount = 36,
   stepWidth = 26,
+  entryStep = null,
+  onEntryStep,
 }: SeqGridProps): ReactNode {
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
@@ -148,13 +153,29 @@ export function SeqGrid({
         <div className="seq-row seq-head">
           <span className="seq-rowlabel" />
           {steps.map((s) => (
-            <span key={s} className={`seq-stepno${s % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${s === playStep ? ' seq-playhead' : ''}`}>
+            <span
+              key={s}
+              className={`seq-stepno${s % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${s === playStep ? ' seq-playhead' : ''}${s === entryStep ? ' seq-entrystep' : ''}${onEntryStep ? ' seq-clickable' : ''}`}
+              onClick={onEntryStep ? () => onEntryStep(s) : undefined}
+              title={onEntryStep ? `step ${s + 1} — click to move the step-entry cursor here` : undefined}
+            >
               {s + 1}
             </span>
           ))}
         </div>
         {rows.map((note) => {
           const black = [1, 3, 6, 8, 10].includes(note % 12);
+          // wrapped tails: gates crossing the loop end keep sounding (and drawing) from step 1 —
+          // the loop boundary is a seam in the display, not in the music
+          const wrapped: { len: number; velocity: number }[] = [];
+          for (const [k, list] of Object.entries(pattern.events)) {
+            const st = Number(k);
+            for (const n of list) {
+              if (n.note !== note) continue;
+              const over = st + n.gate - pattern.length;
+              if (over > 0) wrapped.push({ len: Math.min(over, pattern.length), velocity: n.velocity });
+            }
+          }
           return (
             <div key={note} className={`seq-row${black ? ' seq-blackrow' : ''}`}>
               <span className="seq-rowlabel">{noteName(note)}</span>
@@ -167,17 +188,22 @@ export function SeqGrid({
                     key={step}
                     type="button"
                     tabIndex={-1}
-                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${editing ? ' seq-editing' : ''}${sel ? ' seq-selected' : ''}`}
+                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${step === entryStep ? ' seq-entrystep' : ''}${editing ? ' seq-editing' : ''}${sel ? ' seq-selected' : ''}`}
                     title={n ? `${noteName(note)} step ${step + 1} · vel ${n.velocity} · len ${n.gate}${mode === 'edit' ? ' — click to select, drag vertically for velocity' : ' — drag vertically for velocity, click to erase'}` : `${noteName(note)} step ${step + 1} — click or drag to paint`}
                     onPointerDown={(e) => cellDown(e, step, note)}
                     onPointerEnter={(e) => cellEnter(e, step, note)}
                     onKeyDown={(e) => cellKey(e, step, note)}
                   >
                     {n && (
-                      <span className="seq-notebar" style={{ width: `${Math.max(1, n.gate) * stepWidth}px` }}>
+                      <span className="seq-notebar" style={{ width: `${Math.min(Math.max(1, n.gate), pattern.length - step) * stepWidth}px` }}>
                         <span className="seq-vel" style={{ height: `${(n.velocity / 127) * 100}%` }} />
                       </span>
                     )}
+                    {step === 0 && wrapped.map((w, wi) => (
+                      <span key={wi} className="seq-notebar seq-notebar-wrap" style={{ width: `${Math.max(0.25, w.len) * stepWidth}px` }}>
+                        <span className="seq-vel" style={{ height: `${(w.velocity / 127) * 100}%` }} />
+                      </span>
+                    ))}
                   </button>
                 );
               })}

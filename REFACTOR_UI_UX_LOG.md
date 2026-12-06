@@ -125,6 +125,26 @@ ACU usage cannot be measured from inside the agent environment → conservative 
 Tests: tools/test-seq.ts extended (duration/chord/wrap/restruck/edit-wins/disarm) — all pass.
 Hardware-verified screenshots: v6-seq-editmode.png.
 
+## Done (sequencer round 2 + favorites + profile, user feedback batch)
+1. Click: beats now uniform-strong (the accent was masking them), bar accent = first beat of each 4/4 bar
+   so 32/48-step loops mark every bar seam; volume slider in transport.
+2. Step recording: rec armed with transport stopped = step entry. Keys write at the cursor with the brush
+   length and advance on release; chords write whole; rest ▸ / ◀ buttons; click a step number to reposition;
+   cursor column highlighted.
+3. Live rec fixes: (a) events now carry a monotonic id — the old index watermark misaligned permanently once
+   the host array hit its 400-event cap (the breakage with chords/fast playing); (b) chord snap — tones within
+   40 ms share the quantized step instead of splattering across the boundary; regression tests in test-seq.ts.
+4. Wrapped tails: gates crossing the loop end draw their continuation from step 1 (dotted left edge) — the
+   sustain was already correct in the engine (absolute-time note-offs, tie logic), the loss was visual.
+5. Pattern slots: named slots in localStorage + JSON export/import (minix-sync seq-patterns v1, validated merge).
+6. Click volume slider (0-100).
+7. Librarian favorites: subtle circle per row (empty = not fav, filled accent = fav), favorites tab across kinds,
+   cache-clear warning in the tab.
+8. App profile: Settings → Backup/SysEx exports/imports ONE versioned JSON (minix-sync-profile v1) holding every
+   minix-sync:* key — favorites, seq slots/sketch, layouts, prefs. This answers the format question: JSON because
+   it is human-readable, diffable, mergeable and a few KB — binary buys nothing here.
+9. PERF rail no longer slides under the sticky header (top offset below compacted header).
+
 ## Pending (ordered)
 1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
    pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
@@ -142,7 +162,8 @@ Hardware-verified screenshots: v6-seq-editmode.png.
 - `f01a32b` mIniX Sync P1: parametric EG/LFO/filter visualizers and arp live-write banner
 - `dc91a2a` Fix knob field layout: labels visible, info popovers no longer clipped
 - `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
-- (this batch) sequencer: tempo sync, metronome, duration capture, sustained-note editing
+- `e9baf02` sequencer: tempo sync, metronome, duration capture, sustained-note editing
+- (this batch) sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
 - (this log update)
 
 ## Next session (cheap model)

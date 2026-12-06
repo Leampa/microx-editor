@@ -40,7 +40,7 @@ export class SeqMetronome {
     if (!ctx) return;
     const t = ctx.currentTime + Math.max(0, (perfAt - perfNow) / 1000);
     const ratio = accent ? SeqMetronome.RATIO_ACCENT : 1;
-    const peak = this.level * (accent ? 1 : 0.65);
+    const peak = this.level * (accent ? 1 : 0.85);
 
     // wood block: sine burst bending down fast, ~35 ms decay
     const osc = ctx.createOscillator();

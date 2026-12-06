@@ -85,8 +85,8 @@
 .arp-browserbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .arp-browserbar select { max-width: 330px; }
 .perf-panel {
-  width: 286px; flex: 0 0 286px; align-self: flex-start; position: sticky; top: 10px; z-index: 20;
-  max-height: calc(100vh - 20px); overflow: auto;
+  width: 286px; flex: 0 0 286px; align-self: flex-start; position: sticky; top: var(--mx-rail-top, 66px); z-index: 20;
+  max-height: calc(100vh - var(--mx-rail-top, 66px) - 10px); overflow: auto;
   border: 1px solid var(--edge); border-radius: 12px; padding: 7px;
   background: color-mix(in srgb, var(--panel), transparent 2%);
   box-shadow: 0 8px 24px var(--shadow);
@@ -111,7 +111,7 @@
 .perf-tile button.hot { opacity: 1; color: var(--accent2); border-color: var(--accent2); box-shadow: 0 0 8px color-mix(in srgb, var(--accent2), transparent 65%); }
 .perf-empty, .perf-note { font-size: 8px; color: var(--dim); }
 .perf-handle {
-  width: 24px; flex: 0 0 24px; align-self: stretch; min-height: 180px; position: sticky; top: 10px;
+  width: 24px; flex: 0 0 24px; align-self: stretch; min-height: 180px; position: sticky; top: var(--mx-rail-top, 66px);
   border-radius: 8px; padding: 7px 2px; font-size: 9px; font-weight: 900; letter-spacing: .1em;
   color: var(--accent); background: color-mix(in srgb, var(--panel), transparent 5%); box-shadow: 0 5px 16px var(--shadow);
   writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -237,3 +237,15 @@
   font-weight: 900;
   flex: 0 0 auto;
 }
+
+/* librarian favorites — the circle per row */
+.lib-fav {
+  width: 13px; height: 13px; flex: 0 0 13px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 1.5px solid color-mix(in srgb, var(--dim) 70%, transparent); background: transparent;
+  align-self: center; transition: background 0.12s ease, border-color 0.12s ease;
+}
+.lib-fav:hover { border-color: var(--accent); }
+.lib-fav.on { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.lib-fav:focus-visible { outline: 2px solid var(--mx-focus-ring, var(--accent)); outline-offset: 1px; }
+.lib-favnote { font-size: 10px; margin-top: 8px; }
+.lib-favtab { letter-spacing: 0.02em; }
