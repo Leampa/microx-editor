@@ -64,7 +64,8 @@ export default function App() {
   const [perfCC, setPerfCC] = useState<Record<number, number>>({});
   const [arpCtl, setArpCtl] = useState<Record<string, number>>({});
   const [notesIn, setNotesIn] = useState<Record<number, { velocity: number; channel: number; at: number }>>({});
-  const [noteOnEvents, setNoteOnEvents] = useState<{ note: number; velocity: number; channel: number; at: number }[]>([]);
+  const [noteOnEvents, setNoteOnEvents] = useState<{ note: number; velocity: number; channel: number; at: number; perfAt: number }[]>([]);
+  const [noteOffEvents, setNoteOffEvents] = useState<{ note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
   const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
@@ -148,7 +149,11 @@ export default function App() {
             const on = st === 0x90 && velocity > 0;
             if (on) {
               const at = Date.now();
-              setNoteOnEvents((events) => [...events.slice(-400), { note, velocity, channel, at }]);
+              // perfAt shares the performance clock with the sequencer engine (recording
+              // quantization needs it); `at` stays wall-clock for the arp probe visualizers
+              setNoteOnEvents((events) => [...events.slice(-400), { note, velocity, channel, at, perfAt: performance.now() }]);
+            } else {
+              setNoteOffEvents((events) => [...events.slice(-400), { note, channel, at: Date.now(), perfAt: performance.now() }]);
             }
             setNotesIn((m) => {
               if (on) return { ...m, [note]: { velocity, channel, at: Date.now() } };
@@ -773,6 +778,7 @@ export default function App() {
           onSendCC={sendCC}
           seqHost={seqHost}
           seqChannel={identity?.channel ?? 0}
+          noteOffEvents={noteOffEvents}
           sessionRestore={!editor && !sessionBannerDismissed && sessionSnapshot?.dirty ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
           onRestoreSession={restoreSession}
           onDiscardSession={discardSession}

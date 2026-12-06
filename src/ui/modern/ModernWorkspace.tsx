@@ -66,7 +66,8 @@ export interface ModernWorkspaceProps {
   perfCC: Record<number, number>;
   arpCtl: Record<string, number>;
   notesIn: Record<number, { velocity: number; channel: number; at: number }>;
-  noteOnEvents: { note: number; velocity: number; channel: number; at: number }[];
+  noteOnEvents: { note: number; velocity: number; channel: number; at: number; perfAt?: number }[];
+  noteOffEvents?: { note: number; channel: number; at: number; perfAt?: number }[];
   onResetCC: (cc: number, value: number) => void;
   onSendArpNrpn: (key: string, value: number) => void;
   onSendArpPatternUpdates: (pattern: number, updates: ArpParamUpdate[]) => void;
@@ -452,7 +453,23 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       id: 'seq', title: 'Step sequencer', subtitle: props.connected ? 'live MIDI out' : 'offline — connect for playback', wide: true,
       info: 'Self-contained MIDI step sequencer (see docs/step-sequencer-design.md). Playback sends notes to the synth; record arm quantizes incoming keyboard notes onto steps (overdub). Nothing is written to the synth — channel messages only. Caveat: while the arpeggiator runs, its output notes also arrive in the input stream and would be recorded.',
       render: () => props.seqHost ? (
-        <StepSequencer host={props.seqHost} noteOnEvents={props.noteOnEvents} channel={props.seqChannel ?? 0} initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined} />
+        <StepSequencer
+          host={props.seqHost}
+          noteOnEvents={props.noteOnEvents}
+          noteOffEvents={props.noteOffEvents}
+          channel={props.seqChannel ?? 0}
+          initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
+          tempoValue={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
+          onTempoChange={editor && arpTempoField ? (bpm) => {
+            // program TEMPO is 40..240 on the microX — the func-41 write is RAM-only and
+            // the same binding the arpeggiator listens to, so the synth follows the seq
+            try {
+              editor.setField(arpTempoField, Math.min(Math.max(bpm, 40), 240));
+            } catch {
+              /* out of spec range — the sequencer keeps its local tempo */
+            }
+          } : undefined}
+        />
       ) : <p className="dim">Connect the synth to use the sequencer — playback and recording need MIDI out/in.</p>,
     },
     {

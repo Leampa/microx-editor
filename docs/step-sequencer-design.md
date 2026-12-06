@@ -122,6 +122,22 @@ swing, clear pattern, future: copy/paste/shift, pattern slots, undo.
 - Initial tempo offered from the program TEMPO field; the sequencer owns its own tempo after
   that (it is not a patch parameter).
 
+## Implemented after v1 (2026-12-05, same session)
+- **Duration capture**: recorder tracks note-offs per pitch; held time becomes the gate (0.25-step quantization),
+  chords land together, loop-wrap durations work, user edits while holding win over the recorded length,
+  disarm/stop finalizes held notes.
+- **Metronome**: `metronome.ts` — local WebAudio wood-click (FM1-inspired: sine burst + fast pitch bend,
+  downbeat a fifth up), scheduled on the audio clock from the engine's emission timestamps, beats only,
+  bar accent. Never touches MIDI.
+- **Sustained notes in the grid**: gates render as tails spanning their covered cells.
+- **Edit mode**: click selects a note; length/velocity edit panel; Delete key removes; brush `len` control
+  for painting long notes directly.
+- **Tempo binding**: `tempoValue`/`onTempoChange` props — wired to the program TEMPO (byte 96, 40..240)
+  the arpeggiator uses, so panel/dial tempo changes and sequencer tempo edits follow each other (RAM-only
+  func 41, loop-safe equality convergence). Engine `onStep` listeners now receive the emission timestamp.
+- CLOCK FIX: note events now carry `perfAt` (performance clock) alongside the wall-clock `at` — recording
+  quantization was broken before because the two clocks were mixed.
+
 ## Roadmap
 
 - v1 (this foundation): types, engine, recorder (overdub), working grid, transport, host wiring.

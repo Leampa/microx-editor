@@ -59,7 +59,7 @@ export class SeqEngine {
   /** currently sounding notes, for stop() cleanup */
   private active = new Set<number>();
   private timer: ReturnType<typeof setInterval> | null = null;
-  private stepListeners = new Set<(step: number, absoluteStep: number) => void>();
+  private stepListeners = new Set<(step: number, absoluteStep: number, time: number) => void>();
 
   constructor(host: SeqHost, opts: SeqEngineOptions = {}) {
     this.host = host;
@@ -159,7 +159,8 @@ export class SeqEngine {
     this.offs = [];
   }
 
-  onStep(fn: (step: number, absoluteStep: number) => void): () => void {
+  /** listeners fire at emission time with the precise (swing-adjusted) target timestamp — usable to schedule audio */
+  onStep(fn: (step: number, absoluteStep: number, time: number) => void): () => void {
     this.stepListeners.add(fn);
     return () => this.stepListeners.delete(fn);
   }
@@ -170,7 +171,7 @@ export class SeqEngine {
     const t = time + this.swingMs(absStep);
     for (const fn of this.stepListeners) {
       try {
-        fn(step, absStep);
+        fn(step, absStep, t);
       } catch {
         /* a UI listener must never break playback */
       }
