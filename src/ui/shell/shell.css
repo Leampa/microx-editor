@@ -631,6 +631,128 @@
 .set-module-row {
   min-width: 0;
 }
+
+/* Workspace layout map — a miniature of the module grid, not a freeform canvas. */
+.set-layout-map {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 650px;
+  padding: 8px;
+  border: 1px solid var(--mx-module-border);
+  border-radius: var(--mx-radius-sm);
+  background: color-mix(in srgb, var(--mx-panel-2) 55%, transparent);
+}
+.set-layout-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid var(--mx-module-border);
+  border-radius: 6px;
+  background: var(--mx-panel);
+  color: var(--mx-text);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  outline: none;
+  transition: opacity 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+.set-layout-wide {
+  grid-column: 1 / -1;
+  min-height: 44px;
+}
+.set-layout-hidden {
+  opacity: 0.52;
+  border-style: dashed;
+}
+.set-layout-dragging {
+  opacity: 0.42;
+  border-color: var(--mx-accent);
+}
+.set-layout-tile:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--mx-panel),
+    0 0 0 4px var(--mx-focus-ring);
+}
+.set-layout-drop-before::before,
+.set-layout-drop-after::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mx-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent) 60%, transparent);
+  pointer-events: none;
+}
+.set-layout-drop-before::before {
+  left: -6px;
+}
+.set-layout-drop-after::after {
+  right: -6px;
+}
+.set-layout-tile-top,
+.set-layout-tile-bottom {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.set-layout-tile-top {
+  justify-content: space-between;
+}
+.set-layout-tile-bottom {
+  justify-content: space-between;
+}
+.set-layout-grip {
+  border: none;
+  background: none;
+  color: var(--mx-dim);
+  cursor: grab;
+  padding: 1px 2px;
+  margin: -2px 0 0 -2px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+.set-layout-grip svg {
+  fill: currentColor;
+}
+.set-layout-grip:hover,
+.set-layout-grip:focus-visible {
+  color: var(--mx-accent);
+}
+.set-layout-grip:focus-visible {
+  outline: 2px solid var(--mx-focus-ring);
+  outline-offset: 1px;
+}
+.set-layout-grip:active {
+  cursor: grabbing;
+}
+.set-layout-span {
+  color: var(--mx-dim);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.set-layout-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.set-layout-tile .mx-switch {
+  padding: 0;
+  flex: 0 0 auto;
+}
 .set-backup-steps {
   margin: 0;
   padding-left: 20px;

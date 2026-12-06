@@ -10,12 +10,12 @@
  *   same-tab subscribers update together.
  * - Robust against stale payloads: unknown ids are dropped, missing ids are
  *   appended in definition order, duplicates collapse.
- * - "Customize" affordance toggles visibility per module and resets layout.
+ * - Visibility and reset customization lives in Settings → Workspace; the grid
+ *   itself stays clean and only renders the current arrangement.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { ModuleCard } from './ModuleCard';
-import { Switch } from './Switch';
 
 export interface ModuleDef {
   id: string;
@@ -27,8 +27,13 @@ export interface ModuleDef {
   wide?: boolean;
   /** hint for a compact module; currently visual metadata only */
   narrow?: boolean;
+  /** hidden in the factory-default layout, before the user stores any customization */
+  defaultHidden?: boolean;
   render: () => ReactNode;
 }
+
+/** Minimum layout metadata needed by the shared layout store. */
+export type LayoutModuleRef = string | { id: string; defaultHidden?: boolean };
 
 export interface ModuleGridProps {
   modules: ModuleDef[];
@@ -72,8 +77,20 @@ function saveLayout(storageKey: string, layout: Layout): void {
   }
 }
 
+function normalizeModuleRefs(refs: readonly LayoutModuleRef[]): { ids: string[]; defaultHidden: Set<string> } {
+  const ids: string[] = [];
+  const defaultHidden = new Set<string>();
+  for (const ref of refs) {
+    const id = typeof ref === 'string' ? ref : ref.id;
+    if (!ids.includes(id)) ids.push(id);
+    if (typeof ref !== 'string' && ref.defaultHidden) defaultHidden.add(id);
+  }
+  return { ids, defaultHidden };
+}
+
 /** Merge a persisted layout with the current module ids, dropping stale data. */
-export function reconcileLayout(saved: Layout | null, ids: string[]): Layout {
+export function reconcileLayout(saved: Layout | null, refs: readonly LayoutModuleRef[]): Layout {
+  const { ids, defaultHidden } = normalizeModuleRefs(refs);
   const known = new Set(ids);
   const order: string[] = [];
   if (saved) {
@@ -89,6 +106,10 @@ export function reconcileLayout(saved: Layout | null, ids: string[]): Layout {
     for (const id of saved.hidden) {
       if (known.has(id) && !hidden.includes(id)) hidden.push(id);
     }
+  } else {
+    // Factory-default layout only: opt-in modules start hidden. As soon as any
+    // layout is stored, the user's explicit hidden list is the whole truth.
+    for (const id of ids) if (defaultHidden.has(id)) hidden.push(id);
   }
   return { order, hidden };
 }
@@ -127,9 +148,10 @@ function writeLayout(storageKey: string, layout: Layout): void {
 }
 
 /** Hide or show one module in a stored layout (used by Settings and the grid). */
-export function setModuleHidden(storageKey: string, id: string, hidden: boolean): void {
-  // work against the raw persisted layout so unknown ids survive the round-trip
-  const raw = loadLayout(storageKey) ?? { order: [], hidden: [] };
+export function setModuleHidden(storageKey: string, id: string, hidden: boolean, refs?: readonly LayoutModuleRef[]): void {
+  // work against the raw persisted layout so unknown ids survive the round-trip;
+  // the first write materializes factory-default hidden ids when callers pass refs
+  const raw = loadLayout(storageKey) ?? (refs ? reconcileLayout(null, refs) : { order: [], hidden: [] });
   const hiddenList = hidden
     ? [...new Set([...raw.hidden, id])]
     : raw.hidden.filter((x) => x !== id);
@@ -137,7 +159,7 @@ export function setModuleHidden(storageKey: string, id: string, hidden: boolean)
 }
 
 /** Move a module one position earlier/later in a stored layout. */
-export function moveModule(storageKey: string, ids: string[], id: string, delta: -1 | 1): void {
+export function moveModule(storageKey: string, ids: readonly LayoutModuleRef[], id: string, delta: -1 | 1): void {
   const current = reconcileLayout(loadLayout(storageKey), ids);
   const idx = current.order.indexOf(id);
   const target = idx + delta;
@@ -146,6 +168,13 @@ export function moveModule(storageKey: string, ids: string[], id: string, delta:
   order.splice(idx, 1);
   order.splice(target, 0, id);
   writeLayout(storageKey, { order, hidden: current.hidden });
+}
+
+/** Move `dragId` directly before/after `targetId` in a stored layout. */
+export function moveModuleRelative(storageKey: string, ids: readonly LayoutModuleRef[], dragId: string, targetId: string, before: boolean): void {
+  const current = reconcileLayout(loadLayout(storageKey), ids);
+  const next = moveRelative(current.order, dragId, targetId, before);
+  if (!sameOrder(next, current.order)) writeLayout(storageKey, { order: next, hidden: current.hidden });
 }
 
 /** Reset a stored layout to the default order with nothing hidden. */
@@ -159,16 +188,16 @@ export function resetModuleLayout(storageKey: string): void {
 }
 
 /** Subscribe to the reconciled layout for a storageKey — updates live across the tab. */
-export function useModuleLayout(storageKey: string, ids: string[]): Layout {
-  const idsKey = ids.join(',');
+export function useModuleLayout(storageKey: string, refs: readonly LayoutModuleRef[]): Layout {
+  const refsKey = refs.map((ref) => typeof ref === 'string' ? `${ref}:` : `${ref.id}:${ref.defaultHidden ? 'h' : ''}`).join(',');
   return useSyncExternalStore(
     (listener) => subscribeLayout(storageKey, listener),
     () => {
       const raw = loadLayout(storageKey);
-      const rawKey = `${idsKey}|${JSON.stringify(raw)}`;
+      const rawKey = `${refsKey}|${JSON.stringify(raw)}`;
       const cached = snapshotCache.get(storageKey);
       if (cached && cached.rawKey === rawKey) return cached.layout;
-      const layout = reconcileLayout(raw, ids);
+      const layout = reconcileLayout(raw, refs);
       snapshotCache.set(storageKey, { rawKey, layout });
       return layout;
     },
@@ -212,10 +241,9 @@ export function ModuleGrid({
       return true;
     });
   }, [modules]);
-  const ids = useMemo(() => uniqueModules.map((m) => m.id), [uniqueModules]);
   const byId = useMemo(() => new Map(uniqueModules.map((m) => [m.id, m])), [uniqueModules]);
 
-  const layout = useModuleLayout(storageKey, ids);
+  const layout = useModuleLayout(storageKey, uniqueModules);
   // latest-layout mirror for the drag handlers — written in an effect, never
   // during render, so the component stays React-Compiler safe
   const layoutRef = useRef(layout);
@@ -225,7 +253,6 @@ export function ModuleGrid({
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; before: boolean } | null>(null);
-  const [customizing, setCustomizing] = useState(false);
   const [announcement, setAnnouncement] = useState('');
 
   const commit = (next: Layout) => {
@@ -306,18 +333,7 @@ export function ModuleGrid({
     },
   });
 
-  const setHidden = (id: string, hide: boolean) => {
-    const current = layoutRef.current;
-    const hidden = hide ? [...current.hidden, id] : current.hidden.filter((x) => x !== id);
-    commit({ order: current.order, hidden });
-  };
-
-  const resetLayout = () => {
-    resetModuleLayout(storageKey);
-  };
-
   const visible = layout.order.filter((id) => !layout.hidden.includes(id) && byId.has(id));
-  const hiddenCount = layout.hidden.length;
 
   const gridStyle = {
     '--mx-grid-min-col': `${minColumnWidth}px`,
@@ -328,65 +344,9 @@ export function ModuleGrid({
     <div className="mx-grid-root">
       <div className="mx-sr-only" aria-live="polite">{announcement}</div>
       <div className={`mx-grid-inner${className ? ` ${className}` : ''}`}>
-        <div className="mx-grid-toolbar">
-          <button
-            type="button"
-            className={`mx-btn mx-btn-small mx-grid-customize${customizing ? ' mx-active' : ''}`}
-            aria-expanded={customizing}
-            onClick={() => setCustomizing((v) => !v)}
-          >
-            Customize
-          </button>
-          {hiddenCount > 0 && <span className="mx-grid-hidden-count">{hiddenCount} hidden</span>}
-          <button type="button" className="mx-btn mx-btn-small mx-grid-reset" onClick={resetLayout}>
-            Reset layout
-          </button>
-        </div>
-
-        {customizing && (
-          <div className="mx-grid-panel" role="group" aria-label="Customize modules">
-            {layout.order.map((id) => {
-              const mod = byId.get(id);
-              if (!mod) return null;
-              const pos = layout.order.indexOf(id);
-              return (
-                <div key={id} className="mx-grid-panel-row">
-                  <span className="mx-grid-panel-moves">
-                    <button
-                      type="button"
-                      className="mx-grid-move"
-                      aria-label={`Move ${mod.title} earlier`}
-                      disabled={pos === 0}
-                      onClick={() => moveOne(id, -1)}
-                    >▲</button>
-                    <button
-                      type="button"
-                      className="mx-grid-move"
-                      aria-label={`Move ${mod.title} later`}
-                      disabled={pos === layout.order.length - 1}
-                      onClick={() => moveOne(id, 1)}
-                    >▼</button>
-                  </span>
-                  <Switch
-                    size="sm"
-                    checked={!layout.hidden.includes(id)}
-                    onChange={(on) => setHidden(id, !on)}
-                    label={mod.title}
-                  />
-                </div>
-              );
-            })}
-            <div className="mx-grid-panel-foot">
-              <button type="button" className="mx-btn mx-btn-small" onClick={resetLayout}>
-                Reset layout
-              </button>
-            </div>
-          </div>
-        )}
-
         {visible.length === 0 ? (
           <div className="mx-grid-empty">
-            All modules are hidden. Use <strong>Customize</strong> to bring them back.
+            All modules are hidden. Use <strong>Settings → Workspace</strong> to bring them back.
           </div>
         ) : (
           <div className="mx-grid-cells" style={gridStyle}>

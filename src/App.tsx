@@ -1,8 +1,8 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
 import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
 import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
-import { patchName, type Patch } from './core/model';
+import { patchName, patchesEqual, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
@@ -20,6 +20,7 @@ import { ConnectionPanel, freshConnectSteps, type ConnectSteps, type ConnectErro
 import { SettingsModal, type SettingsSection } from './ui/shell/SettingsModal';
 import { useToasts, ToastStack } from './ui/shell/Toasts';
 import { getPrefs } from './ui/shell/prefs';
+import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
 import './ui/shell/shell.css';
 
 const hex = (data: Uint8Array, max = 64): string =>
@@ -74,7 +75,14 @@ export default function App() {
   const [lastParam, setLastParam] = useState<LastParam | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
+  const [sessionSnapshot, setSessionSnapshot] = useState(() => loadSessionSnapshot());
+  const [sessionBannerDismissed, setSessionBannerDismissed] = useState(false);
   const backupLib = useBackupLibrary();
+  // host for the step sequencer: raw channel messages only, swallowed while offline
+  const seqHost = useMemo(() => ({
+    send: (bytes: Uint8Array) => { try { if (identity) link.send(bytes); } catch { /* offline — playback stays silent */ } },
+    now: () => performance.now(),
+  }), [identity, link]);
   const { toasts, push: toast, dismiss: dismissToast } = useToasts();
   const [, forceRender] = useReducer((x: number) => x + 1, 0);
 
@@ -364,6 +372,27 @@ export default function App() {
     }
   };
 
+  const sendPitchBend = (value14: number) => {
+    try {
+      if (!identity) return;
+      const v = Math.max(0, Math.min(16383, Math.round(value14)));
+      link.send(Uint8Array.from([0xe0 | identity.channel, v & 0x7f, (v >> 7) & 0x7f]));
+    } catch (e) {
+      say(`pitch-bend send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const sendCC = (cc: number, value: number) => {
+    try {
+      if (!identity) return;
+      if (!Number.isInteger(cc) || cc < 0 || cc > 127) return;
+      const v = Math.max(0, Math.min(127, Math.round(value)));
+      link.send(Uint8Array.from([0xb0 | identity.channel, cc, v]));
+    } catch (e) {
+      say(`CC send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
   const sendArpNrpn = (key: string, value: number) => {
     try {
       if (!identity) return;
@@ -569,6 +598,26 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Browser-session autosave: debounce edit notifications, and also snapshot the
+  // clean baseline whenever a program editor opens so a confirmed replace truly
+  // replaces the recoverable session. RAM-only; localStorage never touches MIDI.
+  useEffect(() => {
+    if (!editor || editor.patch.kind !== 'program') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const write = () => {
+      saveSessionSnapshot({ name: patchName(editor.patch), dirty: editor.dirty, data: editor.data });
+    };
+    write();
+    const unsubscribe = editor.subscribe(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(write, 1000);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [editor]);
+
   // re-render on editor changes and track the last modified parameter for the header
   useEffect(() => {
     editorRef.current = editor;
@@ -595,9 +644,37 @@ export default function App() {
     return window.confirm('You have unsaved edits in the current program. Opening another patch will discard them. Continue?');
   };
   const guardedOpenInEditor = (p: Patch) => { if (discardOk()) void openPatchInEditor(p); };
-  const guardedSendToSynth = (p: Patch) => { if (discardOk()) sendPatchToSynth(p); };
+  const guardedSendToSynth = (p: Patch) => {
+    const current = editorRef.current;
+    // Pushing the already-open editor contents is not a destructive replacement,
+    // even though the librarian uses this same entry point for a different patch.
+    if (current && patchesEqual(current.patch, p)) {
+      sendPatchToSynth(p);
+      return;
+    }
+    if (discardOk()) sendPatchToSynth(p);
+  };
   const guardedRefresh = () => { if (discardOk()) void refreshEditor(); };
   const guardedOpenEditor = () => { if (discardOk()) openEditor(); };
+
+  const restoreSession = () => {
+    if (!sessionSnapshot) return;
+    const data = sessionSnapshotBytes(sessionSnapshot);
+    if (!data || data.length !== SPEC.tables.program.size) {
+      toast('Saved session is corrupt or is not a program-sized edit buffer', 'err');
+      return;
+    }
+    const p: Patch = { kind: 'program', index: null, data };
+    // Deliberately offline: pass null identity so restoring never probes the mode
+    // or transmits anything. The explicit ⇪ synth RAM action is the only TX path.
+    void openPatchInEditor(p, null);
+    toast('Session restored locally — push to synth RAM only when ready', 'ok');
+  };
+  const discardSession = () => {
+    clearSessionSnapshot();
+    setSessionSnapshot(null);
+    toast('Browser session autosave discarded', 'info');
+  };
 
   useEffect(() => () => link.close(), [link]);
   useEffect(() => { refreshRef.current = () => { void refreshEditor(); }; });
@@ -692,6 +769,14 @@ export default function App() {
           onSendArpNrpn={sendArpNrpn}
           onSendArpPatternUpdates={sendArpPatternUpdates}
           onSendNote={sendNote}
+          onSendPitchBend={sendPitchBend}
+          onSendCC={sendCC}
+          seqHost={seqHost}
+          seqChannel={identity?.channel ?? 0}
+          sessionRestore={!editor && !sessionBannerDismissed && sessionSnapshot?.dirty ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
+          onRestoreSession={restoreSession}
+          onDiscardSession={discardSession}
+          onDismissSessionRestore={() => setSessionBannerDismissed(true)}
         />
       ) : (
         editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
-import type { Library } from '../../core/library';
+import { editBufferDump, type Library } from '../../core/library';
 import type { Patch } from '../../core/model';
+import { Fn, parseDump, splitSyx } from '../../core/sysex';
 import { ModuleGrid, type ModuleDef } from '../system/ModuleGrid';
 import { InfoButton } from '../system/controls';
 import Librarian from '../Librarian';
@@ -11,6 +12,10 @@ import { arpFromPatch, arpProgramValueFromUserIndex, arpProgramValueLabel, arpUs
 import { FxSuite, SpecModule, useEditorVersion } from './fields';
 import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
+import { JoystickPad } from './JoystickPad';
+import { StepSequencer } from '../seq/StepSequencer';
+import type { SeqHost } from '../seq/engine';
+import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
 import { FilterVizBlock, AmpVizBlock, ModVizBlock } from '../viz/moduleViz';
 import './modern.css';
@@ -18,20 +23,26 @@ import './modern.css';
 /** localStorage key for the modern module layout — v2 applies the signal-flow order */
 export const MODERN_LAYOUT_KEY = 'modern-v2';
 
-/** static module list (id/title) — used by Settings → Workspace for visibility toggles */
-export const MODERN_MODULES: { id: string; title: string }[] = [
-  { id: 'program', title: 'Program' },
+/** static module list (id/title/width) — used by Settings → Workspace for the layout map */
+export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow?: boolean; defaultHidden?: boolean }[] = [
+  { id: 'program', title: 'Program', wide: true },
+  { id: 'joystick', title: 'Joystick / XY', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
   { id: 'osc2', title: 'Oscillator 2' },
   { id: 'filter1', title: 'Filter 1' },
   { id: 'filter2', title: 'Filter 2' },
   { id: 'amp', title: 'Amp / output' },
   { id: 'mod', title: 'Modulation · LFO / Pitch EG' },
-  { id: 'fx', title: 'Effects' },
+  { id: 'viz-filter1', title: 'Curves · Filter 1', wide: true, defaultHidden: true },
+  { id: 'viz-filter2', title: 'Curves · Filter 2', wide: true, defaultHidden: true },
+  { id: 'viz-amp', title: 'Curves · Amp', wide: true, defaultHidden: true },
+  { id: 'viz-mod', title: 'Curves · Modulation', wide: true, defaultHidden: true },
+  { id: 'fx', title: 'Effects', wide: true },
   { id: 'arp', title: 'Arpeggiator' },
-  { id: 'arpview', title: 'Arp pattern grid' },
-  { id: 'testkeys', title: 'Test keyboard' },
-  { id: 'library', title: 'Librarian' },
+  { id: 'arpview', title: 'Arp pattern grid', wide: true },
+  { id: 'testkeys', title: 'Test keyboard', wide: true },
+  { id: 'seq', title: 'Step sequencer', wide: true },
+  { id: 'library', title: 'Librarian', wide: true },
 ];
 
 const params = SPEC.tables.program.fields.filter(isParam);
@@ -60,6 +71,16 @@ export interface ModernWorkspaceProps {
   onSendArpNrpn: (key: string, value: number) => void;
   onSendArpPatternUpdates: (pattern: number, updates: ArpParamUpdate[]) => void;
   onSendNote: (note: number, on: boolean, velocity?: number) => void;
+  /** host for the self-contained step sequencer (send + clock); undefined when offline */
+  seqHost?: SeqHost;
+  /** MIDI channel for sequencer output (global channel of the device) */
+  seqChannel?: number;
+  onSendPitchBend: (value14: number) => void;
+  onSendCC: (cc: number, value: number) => void;
+  sessionRestore?: { savedAt: number; name: string } | null;
+  onRestoreSession?: () => void;
+  onDiscardSession?: () => void;
+  onDismissSessionRestore?: () => void;
 }
 
 /** Modular modern editor: synthesis blocks as independently arrangeable modules. */
@@ -70,6 +91,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const [arpIndex, setArpIndex] = useState<number | null>(null);
   const [arpEdits, setArpEdits] = useState<Record<string, Patch>>({});
   const [webNotes, setWebNotes] = useState<number[]>([]);
+  const patchFileRef = useRef<HTMLInputElement>(null);
+  const [patchIoError, setPatchIoError] = useState('');
   const [followProgramArp, setFollowProgramArp] = useState(true);
   const [autoAssignArp, setAutoAssignArp] = useState(true);
   const [liveWriteArp, setLiveWriteArp] = useState(false);
@@ -95,6 +118,52 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     });
   };
   const editorName = editor ? String.fromCharCode(...editor.data.slice(0, 16)).replace(/[? ]+$/g, '') : '';
+
+  const exportEditorSyx = () => {
+    if (!editor || editor.patch.kind !== 'program') return;
+    const bytes = editBufferDump(editor.patch, 0);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const safeName = (editorName.trim() || 'program').replace(/[\\/:*?"<>|]+/g, '_');
+    a.download = `${safeName}.syx`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const importEditorSyx = async (file: File) => {
+    setPatchIoError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const messages = splitSyx(bytes);
+      let sawOtherDump = false;
+      for (const msg of messages) {
+        if (msg.length > 5 && msg[4] === Fn.CurrentProgramDump) {
+          let dump;
+          try {
+            dump = parseDump(msg);
+          } catch (e) {
+            throw new Error(`found a current-program dump, but could not decode it: ${(e as Error).message}`);
+          }
+          if (dump.data.length !== SPEC.tables.program.size) {
+            throw new Error(`current-program dump is ${dump.data.length} bytes, expected ${SPEC.tables.program.size}`);
+          }
+          props.onOpenInEditor({ kind: 'program', index: null, data: dump.data });
+          return;
+        }
+        try {
+          parseDump(msg);
+          sawOtherDump = true;
+        } catch {
+          /* non-Korg or non-dump message — keep looking for fn 0x40 */
+        }
+      }
+      throw new Error(`${sawOtherDump ? 'This file contains bank/full-backup dump messages' : 'No current-program edit-buffer dump (fn 0x40) was found'}. Use the librarian import instead — patch import only accepts a single exported edit-buffer dump.`);
+    } catch (e) {
+      setPatchIoError((e as Error).message);
+    }
+  };
+
   const arpParam = (name: string) => params.find((f) => f.section === 'ARPEGGIATOR PARAMETERS' && f.name === name);
   const arpSwitchField = arpParam('SWITCH');
   const arpLatchField = arpParam('LATCH');
@@ -162,23 +231,60 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     if (!arpRunningLatch) setWebNotes([]);
   };
 
+  const programEditor = editor?.patch.kind === 'program';
+
   const modules: ModuleDef[] = [
     {
       id: 'program', title: 'Program', subtitle: editor?.dirty ? 'modified' : 'edit buffer', wide: true,
-      render: () => editor ? (
+      render: () => (
         <div>
           <div className="program-head">
-            <label>name <input value={editorName} maxLength={16} onChange={(e) => {
-              editor.setName(e.target.value.toUpperCase());
+            <label>name <input value={editorName} maxLength={16} disabled={!editor} onChange={(e) => {
+              editor?.setName(e.target.value.toUpperCase());
             }} /></label>
-            <button type="button" disabled={!editor.canUndo} onClick={() => editor.undo()}>undo</button>
-            <button type="button" disabled={!editor.canRedo} onClick={() => editor.redo()}>redo</button>
-            <span className={editor.dirty ? 'dirty' : 'dim'}>{editor.dirty ? '● modified' : 'clean'}</span>
-            <InfoButton>Edits are transmitted as RAM edit-buffer parameter changes. Nothing is written to flash. Undo/redo also retransmits the affected parameter.</InfoButton>
+            <button type="button" disabled={!editor?.canUndo} onClick={() => editor?.undo()}>undo</button>
+            <button type="button" disabled={!editor?.canRedo} onClick={() => editor?.redo()}>redo</button>
+            <span className={editor?.dirty ? 'dirty' : 'dim'}>{editor?.dirty ? '● modified' : editor ? 'clean' : 'no editor'}</span>
+            <button
+              type="button"
+              disabled={!editor || !programEditor}
+              title="Download one fn 0x40 current-program dump — the RAM edit-buffer format, not a flash write command"
+              onClick={exportEditorSyx}
+            >export .syx</button>
+            <button
+              type="button"
+              title="Open a single exported fn 0x40 RAM edit-buffer dump in the editor (full/bank backups belong in the librarian)"
+              onClick={() => patchFileRef.current?.click()}
+            >import .syx</button>
+            <input
+              ref={patchFileRef}
+              type="file"
+              accept=".syx,.mid,.midi,.sysex"
+              className="mx-sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importEditorSyx(f);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="program-push"
+              disabled={!editor || !programEditor || !props.connected}
+              title="Load the current editor contents into the synth's RAM edit buffer — never flash"
+              onClick={() => editor && props.onSendToSynth(editor.patch)}
+            >⇪ synth RAM</button>
+            <InfoButton>Edits are transmitted as RAM edit-buffer parameter changes. Nothing is written to flash. Undo/redo also retransmits the affected parameter. Export/import use the single current-program dump format (fn 0x40); ⇪ synth RAM loads that data into the synth's volatile edit buffer, never flash.</InfoButton>
           </div>
-          <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} />
+          {patchIoError && <p className="err patch-io-error">{patchIoError}</p>}
+          {editor ? <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} /> : <EmptyEditor />}
         </div>
-      ) : <EmptyEditor />,
+      ),
+    },
+    {
+      id: 'joystick', title: 'Joystick / XY', narrow: true,
+      info: 'Virtual performance joystick. X is 14-bit pitch bend, Y+ is CC1 and Y− is CC2. These are channel messages only — they never edit the program or write flash.',
+      render: () => <JoystickPad connected={props.connected} onSendPitchBend={props.onSendPitchBend} onSendCC={props.onSendCC} />,
     },
     {
       id: 'osc1', title: 'Oscillator 1',
@@ -226,6 +332,26 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           <SpecModule editor={editor} sections={group('PITCH EG', 'OSCILLATOR 1 LFO 1', 'OSCILLATOR 1 LFO 2', 'OSCILLATOR 2 LFO 1', 'OSCILLATOR 2 LFO 2')} />
         </div>
       ) : <EmptyEditor />,
+    },
+    {
+      id: 'viz-filter1', title: 'Curves · Filter 1', wide: true, defaultHidden: true,
+      info: 'Large standalone oscillator-1 filter and filter-EG curves. Hidden by default because the Filter 1 module already embeds a compact copy; enable it in Settings → Workspace.',
+      render: () => editor ? <div className="viz-standalone"><FilterVizBlock editor={editor} osc={1} /></div> : <EmptyEditor />,
+    },
+    {
+      id: 'viz-filter2', title: 'Curves · Filter 2', wide: true, defaultHidden: true,
+      info: 'Large standalone oscillator-2 filter and filter-EG curves. Hidden by default because the Filter 2 module already embeds a compact copy; enable it in Settings → Workspace.',
+      render: () => editor ? <div className="viz-standalone"><FilterVizBlock editor={editor} osc={2} /></div> : <EmptyEditor />,
+    },
+    {
+      id: 'viz-amp', title: 'Curves · Amp', wide: true, defaultHidden: true,
+      info: 'Large standalone amplifier-envelope curves. Hidden by default because the Amp module already embeds a compact copy; enable it in Settings → Workspace.',
+      render: () => editor ? <div className="viz-standalone"><AmpVizBlock editor={editor} /></div> : <EmptyEditor />,
+    },
+    {
+      id: 'viz-mod', title: 'Curves · Modulation', wide: true, defaultHidden: true,
+      info: 'Large standalone pitch-EG and LFO curves. Hidden by default because the Modulation module already embeds compact copies; enable it in Settings → Workspace.',
+      render: () => editor ? <div className="viz-standalone viz-trio"><ModVizBlock editor={editor} /></div> : <EmptyEditor />,
     },
     {
       id: 'fx', title: 'Effects', wide: true,
@@ -323,6 +449,13 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ),
     },
     {
+      id: 'seq', title: 'Step sequencer', subtitle: props.connected ? 'live MIDI out' : 'offline — connect for playback', wide: true,
+      info: 'Self-contained MIDI step sequencer (see docs/step-sequencer-design.md). Playback sends notes to the synth; record arm quantizes incoming keyboard notes onto steps (overdub). Nothing is written to the synth — channel messages only. Caveat: while the arpeggiator runs, its output notes also arrive in the input stream and would be recorded.',
+      render: () => props.seqHost ? (
+        <StepSequencer host={props.seqHost} noteOnEvents={props.noteOnEvents} channel={props.seqChannel ?? 0} initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined} />
+      ) : <p className="dim">Connect the synth to use the sequencer — playback and recording need MIDI out/in.</p>,
+    },
+    {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
       render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
@@ -330,7 +463,21 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
 
   return (
     <div className="modern-wrap">
-      <div className="modern-main"><ModuleGrid storageKey={MODERN_LAYOUT_KEY} modules={modules} /></div>
+      <div className="modern-main">
+        {props.sessionRestore && !editor && (
+          <div className="session-restore" role="region" aria-label="Unsaved browser session">
+            <span className="session-restore-text">
+              <strong>Unsaved edits</strong> from {new Date(props.sessionRestore.savedAt).toLocaleString()} (patch <strong>{props.sessionRestore.name || 'unnamed'}</strong>)
+            </span>
+            <span className="session-restore-actions">
+              <button type="button" title="Open the autosaved bytes in the editor only — nothing is transmitted to the synth" onClick={props.onRestoreSession}>Restore</button>
+              <button type="button" title="Delete the browser autosave" onClick={props.onDiscardSession}>Discard</button>
+              <button type="button" className="session-restore-close" aria-label="Dismiss restore banner for now" onClick={props.onDismissSessionRestore}>×</button>
+            </span>
+          </div>
+        )}
+        <ModuleGrid storageKey={MODERN_LAYOUT_KEY} modules={modules} />
+      </div>
       <PerfCcRail editor={editor} values={props.perfCC} arpCtl={props.arpCtl} onReset={props.onResetCC} onSendArpNrpn={props.onSendArpNrpn} />
     </div>
   );
