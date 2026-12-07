@@ -145,6 +145,16 @@ Hardware-verified screenshots: v6-seq-editmode.png.
    it is human-readable, diffable, mergeable and a few KB — binary buys nothing here.
 9. PERF rail no longer slides under the sticky header (top offset below compacted header).
 
+## Done (chord recording root-cause fix)
+Live-rec chord tones were consumed in one synchronous pass, but each write was computed
+from the render-time pattern snapshot — the writes overwrote each other and only the last
+tone survived (exactly the reported "graba una nota de un acorde de 3"). The chord snap
+was working; the commits were racing. Fix: recorder writes are now functional updaters
+folded by React in order against the freshest state (setPattern signature changed to
+updater style; closeNote guard evaluated inside the updater). Regression test simulates
+React's batched-write semantics: three tones in one pass all land. If chords STILL drop
+notes after this, the next suspect is upstream: the arp consuming keys when running/latched.
+
 ## Pending (ordered)
 1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
    pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
@@ -163,7 +173,8 @@ Hardware-verified screenshots: v6-seq-editmode.png.
 - `dc91a2a` Fix knob field layout: labels visible, info popovers no longer clipped
 - `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
 - `e9baf02` sequencer: tempo sync, metronome, duration capture, sustained-note editing
-- (this batch) sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
+- `0c3f17a` sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
+- (this fix) recorder: functional-updater writes — chord tones no longer overwrite each other
 - (this log update)
 
 ## Next session (cheap model)

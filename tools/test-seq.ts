@@ -126,7 +126,7 @@ const off = (note: number) => [0x80, note, 0];
   const host = fakeHost();
   const eng = new SeqEngine(host, { autoClock: false });
   let p = emptyPattern(4, 4);
-  const rec = new SeqRecorder({ engine: eng, getPattern: () => p, setPattern: (np) => { p = np; eng.setPattern(np); } });
+  const rec = new SeqRecorder({ engine: eng, getPattern: () => p, setPattern: (fn) => { p = fn(p); eng.setPattern(p); } });
   eng.setPattern(p);
   eng.play();
   rec.arm();
@@ -160,7 +160,7 @@ console.log('recorder durations');
   const host: SeqHost = { send: (b, at) => sent.push({ bytes: [...b], at: at ?? now }), now: () => now };
   const engine = new SeqEngine(host, { autoClock: false });
   let pattern: SeqPattern = emptyPattern(16, 4);
-  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (p) => { pattern = p; } });
+  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (fn) => { pattern = fn(pattern); } });
   engine.setPattern(pattern);
   engine.setTempo(120); // step = 125 ms
   rec.arm();
@@ -237,7 +237,7 @@ console.log('recorder durations');
   const host: SeqHost = { send: () => undefined, now: () => now };
   const engine = new SeqEngine(host, { autoClock: false });
   let pattern: SeqPattern = emptyPattern(16, 4);
-  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (p) => { pattern = p; } });
+  const rec = new SeqRecorder({ engine, getPattern: () => pattern, setPattern: (fn) => { pattern = fn(pattern); } });
   engine.setTempo(120); // step = 125 ms; boundary at pos x.5
   rec.arm();
   engine.play();
@@ -252,6 +252,36 @@ console.log('recorder durations');
   now = 560; // pos 4.48 — 105 ms after the last onset
   rec.handleNoteOn(67, 100, 560);
   assert(hasNote(pattern, 4, 67), 'fast line notes still quantize on their own');
+  engine.dispose();
+}
+
+
+// regression: chord tones consumed in one synchronous pass must ALL survive.
+// simulates React semantics — updaters queue and fold against the freshest state at render;
+// with value-style writes computed from a stale snapshot only the last tone used to survive.
+{
+  console.log('recorder chord atomicity (react-style batched writes)');
+  const host: SeqHost = { send: () => undefined, now: () => 0 };
+  const engine = new SeqEngine(host, { autoClock: false });
+  let pattern: SeqPattern = emptyPattern(16, 4);
+  const pending: ((prev: SeqPattern) => SeqPattern)[] = [];
+  const render = () => { while (pending.length) pattern = pending.shift()!(pattern); };
+  const rec = new SeqRecorder({
+    engine,
+    getPattern: () => pattern,
+    setPattern: (fn) => { pending.push(fn); }, // writes queue — nothing is visible until render()
+  });
+  engine.setTempo(120);
+  rec.arm();
+  engine.play();
+  // one synchronous consumption pass — the render has NOT happened yet
+  rec.handleNoteOn(60, 100, 0);
+  rec.handleNoteOn(64, 100, 12);
+  rec.handleNoteOn(67, 100, 25);
+  render();
+  const step0 = notesAt(pattern, 0).map((n) => n.note).sort();
+  assert(step0.length === 3 && step0.includes(60) && step0.includes(64) && step0.includes(67),
+    `all three chord tones survive one batched pass (got [${step0}])`);
   engine.dispose();
 }
 
