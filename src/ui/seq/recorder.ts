@@ -17,10 +17,15 @@ export type QuantizeMode = 'nearest' | 'ahead';
 
 export interface SeqRecorderOptions {
   engine: SeqEngine;
-  /** returns the current pattern (host owns the state) */
+  /** returns the current pattern (host owns the state) — used for length/structure reads only */
   getPattern: () => SeqPattern;
-  /** commit the updated pattern (host owns the state) */
-  setPattern: (p: SeqPattern) => void;
+  /**
+   * Commit a pattern update. MUST be a functional updater applied against the freshest
+   * host state (React's setState updater form): chord tones arrive within milliseconds
+   * and are consumed in one synchronous pass, so value-style writes computed from a
+   * render-time snapshot overwrite each other and only one note of a chord survives.
+   */
+  setPattern: (updater: (prev: SeqPattern) => SeqPattern) => void;
   quantize?: QuantizeMode;
   /** provisional gate for a note-on whose note-off has not arrived yet, in steps (default 1) */
   gateSteps?: number;
@@ -82,7 +87,7 @@ export class SeqRecorder {
     // a re-struck pitch that is still open closes first, so its gate is not lost
     if (this.open.has(note)) this.closeNote(note, atMs);
     const gate = this.opts.gateSteps ?? 1;
-    this.opts.setPattern(addNote(this.opts.getPattern(), step, { note, velocity: vel, gate }));
+    this.opts.setPattern((prev) => addNote(prev, step, { note, velocity: vel, gate }));
     this.open.set(note, { step, absOn: abs, velocity: vel });
     return step;
   }
@@ -101,12 +106,15 @@ export class SeqRecorder {
     const pos = this.opts.engine.playing ? this.opts.engine.position(atMs) : o.absOn + (this.opts.gateSteps ?? 1);
     if (!Number.isFinite(pos)) return;
     const gate = quantizeGate(pos - o.absOn);
-    const cur = this.opts.getPattern();
-    const existing = (cur.events[o.step] ?? []).find((n) => n.note === note);
-    // only update if the provisional note is still there untouched — the user may have
-    // edited or erased it in the meantime and we must not fight that
-    if (existing && existing.gate === (this.opts.gateSteps ?? 1)) {
-      this.opts.setPattern(addNote(cur, o.step, { ...existing, gate }));
-    }
+    const provisional = this.opts.gateSteps ?? 1;
+    this.opts.setPattern((prev) => {
+      const existing = (prev.events[o.step] ?? []).find((n) => n.note === note);
+      // only update if the provisional note is still there untouched — the user may have
+      // edited or erased it in the meantime and we must not fight that
+      if (existing && existing.gate === provisional) {
+        return addNote(prev, o.step, { ...existing, gate });
+      }
+      return prev;
+    });
   }
 }

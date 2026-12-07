@@ -78,7 +78,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const recorder = useMemo(() => new SeqRecorder({
     engine,
     getPattern: () => patternRef.current,
-    setPattern: (p) => setPatternState(normalizePattern(p)),
+    // functional updates are applied by React in order against the freshest state —
+    // this is what makes chord recording correct even when all tones are consumed in one pass
+    setPattern: (fn) => setPatternState((prev) => normalizePattern(fn(prev))),
   }), [engine]);
   const metro = useMemo(() => new SeqMetronome(), []);
 
