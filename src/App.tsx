@@ -583,6 +583,31 @@ export default function App() {
     }
   };
 
+  /**
+   * User-requested mode hop between COMBI PLAY and COMBI EDIT (dead-screen friendly
+   * alternative to blind PAGE+ navigation). Explicitly user-initiated — this is not
+   * an automatic mode force. Verified through MODE & STATE, then the combi is re-read
+   * so the module reflects the edit buffer and func-41 addressing switches ids.
+   */
+  const combiModeChange = async (target: Mode) => {
+    if (!identity) return;
+    setBusy(true);
+    try {
+      const r = await ensureMode(link, identity.channel, target, { attempts: 3 });
+      if (!r.ok) {
+        say(`mode change to ${modeLabel(target)} not confirmed — panel may be in a modal state`, 'err');
+        return;
+      }
+      say(`mode change confirmed: ${modeLabel(target)}`, 'ok');
+      await probeModeState();
+      void probeLivePatchName(target);
+    } catch (e) {
+      say(`mode change failed: ${(e as Error).message}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const resetCC = (cc: number, value: number) => {
     try {
       if (!identity) return;
@@ -1003,6 +1028,7 @@ export default function App() {
           combi={activeCombi}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
           combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
+          onCombiModeChange={combiModeChange}
           onCombiTimbreEdit={combiTimbreEdit}
           onCombiArpEdit={combiArpEdit}
           perfCC={perfCC}

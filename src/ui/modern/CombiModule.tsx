@@ -16,6 +16,7 @@ import {
   timbreChannelLabel, timbreProgramRef, transposeLabel, velZoneLabel, TIMBRE_STATUS,
   type CombiArpGroup, type CombiArpUnit,
 } from '../../core/combi';
+import { Mode } from '../../core/sysex';
 import { arpProgramValueLabel, arpUserIndexFromProgramValue } from '../../core/arp';
 
 export interface CombiModuleProps {
@@ -31,11 +32,13 @@ export interface CombiModuleProps {
   onOpenProgram?: (p: Patch) => void;
   /** focus a user arp pattern (U000-based index) in the arpeggiator module */
   onOpenArp?: (userIndex: number) => void;
+  /** user-initiated verified hop COMBI PLAY ↔ COMBI EDIT */
+  onModeChange?: (mode: Mode) => void;
 }
 
 const BANKS = 'ABCDE';
 
-export default function CombiModule({ combi, library, live, editLive, onTimbreEdit, onArpEdit, onOpenProgram, onOpenArp }: CombiModuleProps) {
+export default function CombiModule({ combi, library, live, editLive, onTimbreEdit, onArpEdit, onOpenProgram, onOpenArp, onModeChange }: CombiModuleProps) {
   const timbres = useMemo(() => (combi ? combiTimbres(combi.data) : []), [combi]);
   const arp = useMemo(() => (combi ? combiArp(combi.data) : null), [combi]);
   const programs = useMemo(
@@ -60,8 +63,22 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
     <div className="combi-module">
       <div className="combi-head">
         <strong className="combi-name">{patchName(combi)}</strong>
+        {onModeChange && live && (
+          <button
+            type="button"
+            className="combi-openprog combi-modebtn"
+            title={editLive
+              ? 'return to COMBI PLAY (verified MODE CHANGE — func 41 ids switch back to TABLE 5)'
+              : 'enter COMBI EDIT (verified MODE CHANGE — the dead-screen alternative to blind PAGE+ presses; unlocks channel/zones/transpose/arp-assign edits)'}
+            onClick={() => onModeChange(editLive ? Mode.CombiPlay : Mode.CombiEdit)}
+          >{editLive ? '→ PLAY' : '→ EDIT'}</button>
+        )}
         <span className={live ? 'arp-match ok' : 'dim'}>
-          {live ? 'live — program/pan/volume/status edits transmit (RAM)' : 'read-only — synth is not in a combi mode'}
+          {live
+            ? editLive
+              ? 'COMBI EDIT — all timbre fields transmit (RAM; verify on hardware)'
+              : 'live — program/pan/volume/status edits transmit (RAM)'
+            : 'read-only — synth is not in a combi mode'}
         </span>
       </div>
       <table className="combi-table">

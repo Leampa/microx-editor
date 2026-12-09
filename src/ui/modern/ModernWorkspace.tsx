@@ -3,7 +3,7 @@ import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
 import type { Patch } from '../../core/model';
-import { Fn, parseDump, splitSyx } from '../../core/sysex';
+import { Fn, Mode, parseDump, splitSyx } from '../../core/sysex';
 import { ModuleGrid, type ModuleDef } from '../system/ModuleGrid';
 import { InfoButton } from '../system/controls';
 import Librarian from '../Librarian';
@@ -74,6 +74,8 @@ export interface ModernWorkspaceProps {
   combiLive?: boolean;
   /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
   combiEditLive?: boolean;
+  /** user-initiated verified hop between COMBI PLAY and COMBI EDIT */
+  onCombiModeChange?: (mode: Mode) => void;
   onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
   onCombiArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   perfCC: Record<number, number>;
@@ -362,6 +364,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           onArpEdit={props.onCombiArpEdit}
           onOpenProgram={props.onOpenInEditor}
           onOpenArp={(idx) => { setFollowProgramArp(false); setArpIndex(idx); }}
+          onModeChange={props.onCombiModeChange}
         />
       ),
     },
