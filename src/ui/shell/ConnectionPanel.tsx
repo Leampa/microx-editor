@@ -1,0 +1,132 @@
+/**
+ * Connection stepper — guides through access → ports → identify → mode → dump → ready.
+ * Shows one big connect action when idle, live progress while running, plain-language
+ * recovery on error, and collapses away once live. Offline work stays fully usable.
+ */
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+
+export type ConnectStepId = 'access' | 'ports' | 'identify' | 'mode' | 'dump' | 'ready';
+export type ConnectStepState = 'pending' | 'active' | 'done' | 'warn' | 'error' | 'skipped';
+
+export interface ConnectStepInfo {
+  state: ConnectStepState;
+  /** extra context shown next to the step (mode name, model, …) */
+  detail?: string;
+}
+
+export type ConnectSteps = Record<ConnectStepId, ConnectStepInfo>;
+
+export const CONNECT_STEP_ORDER: ConnectStepId[] = ['access', 'ports', 'identify', 'mode', 'dump', 'ready'];
+
+export const CONNECT_STEP_LABELS: Record<ConnectStepId, string> = {
+  access: 'MIDI access',
+  ports: 'Port pair',
+  identify: 'Identify synth',
+  mode: 'Device mode',
+  dump: 'Program dump',
+  ready: 'Ready',
+};
+
+export function freshConnectSteps(): ConnectSteps {
+  return {
+    access: { state: 'pending' },
+    ports: { state: 'pending' },
+    identify: { state: 'pending' },
+    mode: { state: 'pending' },
+    dump: { state: 'pending' },
+    ready: { state: 'pending' },
+  };
+}
+
+const STATE_ICON: Record<ConnectStepState, string> = {
+  pending: '○', active: '…', done: '✓', warn: '⚠', error: '✗', skipped: '—',
+};
+
+export interface ConnectError {
+  step: ConnectStepId;
+  title: string;
+  hint: string;
+}
+
+export interface ConnectionPanelProps {
+  steps: ConnectSteps;
+  running: boolean;
+  error: ConnectError | null;
+  /** true once the pipeline reached ready at least once */
+  ready: boolean;
+  onConnect: () => void;
+  /** opens Settings → Device for manual port choice */
+  onManualPorts: () => void;
+}
+
+function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): ReactNode {
+  return (
+    <li className={`conn-step conn-step-${info.state}`}>
+      <span className="conn-step-icon" aria-hidden="true">{STATE_ICON[info.state]}</span>
+      <span className="conn-step-label">{CONNECT_STEP_LABELS[id]}</span>
+      {info.detail && <span className="conn-step-detail">{info.detail}</span>}
+      {info.state === 'active' && <span className="conn-step-sr">in progress</span>}
+    </li>
+  );
+}
+
+export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts }: ConnectionPanelProps): ReactNode {
+  const [collapsed, setCollapsed] = useState(false);
+  const started = CONNECT_STEP_ORDER.some((s) => steps[s].state !== 'pending');
+
+  // once ready the panel collapses to a single dismissible line — or nothing
+  if (ready && !error && !running) {
+    if (collapsed) return null;
+    return (
+      <section className="conn-panel conn-readyline" aria-label="Connection status">
+        <span className="conn-ready-text"><span className="conn-led conn-led-live" aria-hidden="true" /> Ready — live sync active</span>
+        <button type="button" className="conn-dismiss" aria-label="Dismiss" onClick={() => setCollapsed(true)}>×</button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="conn-panel" aria-label="Connect your microX">
+      {!started && !running && (
+        <div className="conn-idle">
+          <button type="button" className="conn-bigbtn" onClick={onConnect}>
+            Connect microX
+          </button>
+          <p className="conn-offline">
+            or <strong>work offline</strong> — the librarian, backup inspection and offline editing
+            work without a synth. Load a <code>.syx</code> backup below and explore.
+          </p>
+        </div>
+      )}
+
+      {(started || running) && (
+        <ol className="conn-steps">
+          {CONNECT_STEP_ORDER.map((id) => <StepRow key={id} id={id} info={steps[id]} />)}
+        </ol>
+      )}
+
+      {running && (
+        <div className="conn-running dim">
+          {CONNECT_STEP_ORDER.find((s) => steps[s].state === 'active')
+            ? `${CONNECT_STEP_LABELS[CONNECT_STEP_ORDER.find((s) => steps[s].state === 'active')!]}…`
+            : 'connecting…'}
+        </div>
+      )}
+
+      {error && (
+        <div className="conn-error" role="alert">
+          <div className="conn-error-title">{error.title}</div>
+          <div className="conn-error-hint">{error.hint}</div>
+          <div className="conn-error-actions">
+            <button type="button" onClick={onConnect}>Retry</button>
+            <button type="button" onClick={onManualPorts}>Choose ports manually</button>
+          </div>
+          <p className="conn-offline">
+            You can also <strong>work offline</strong> — browsing and editing a backup file works without a synth.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}

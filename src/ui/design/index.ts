@@ -2,6 +2,7 @@
  * microX design system — barrel export.
  * Importing anything from this module also pulls in the stylesheet.
  */
+import './tokens.css';
 import './design.css';
 
 export { Knob } from './Knob';
@@ -13,7 +14,7 @@ export type { SwitchProps } from './Switch';
 export { ModuleCard } from './ModuleCard';
 export type { ModuleCardProps } from './ModuleCard';
 
-export { ModuleGrid, reconcileLayout } from './ModuleGrid';
+export { ModuleGrid, reconcileLayout, useModuleLayout, setModuleHidden, resetModuleLayout, moveModule } from './ModuleGrid';
 export type { ModuleDef, ModuleGridProps } from './ModuleGrid';
 
 export { InfoButton } from './InfoButton';

@@ -1,0 +1,314 @@
+# REFACTOR UI/UX LOG — mIniX Sync project
+
+Branch: `UXRefactor` (from `main` @ `850f9d0`). The user creates the PR manually after testing.
+ACU usage cannot be measured from inside the agent environment → conservative mode: P0 first, frequent checkpoints.
+
+## Status
+- **P0: complete** (committed locally, see Commits).
+- **P1 (partial): parametric visualizers + arp live-write banner — complete** (committed locally).
+- **P1 batch 2: complete** (layout map, curve widgets, categories, session persistence, joystick, sequencer foundation).
+- **Connect pipeline VALIDATED ON REAL HARDWARE** 2026-12-05 (see Verification).
+- Remaining: see "Pending" below.
+
+## Baseline verification (before any change)
+- `git status`: clean, `UXRefactor...origin/UXRefactor`, HEAD `850f9d0`.
+- `npm run build`: PASS (only the >500 kB chunk-size warning).
+- `npm run lint`: EXIT 1 — **pre-existing** error `tools/hw/test-arp-performance.ts:20:7 Identifier 'note' has already been declared`
+  (hardware harness, not app code) + pre-existing fast-refresh / set-state-in-effect / refs warnings. Left untouched on purpose.
+
+## Done (P0)
+1. **Connection pipeline** (`App.tsx` `connect()` + `ConnectionPanel`): one click "Connect microX" runs
+   `access → ports → identify → mode → dump → ready` and opens the editor. Stepper with icon+text per step.
+   Auto-runs on load if MIDI+SysEx permission is already granted (pref, default on).
+   Port pairing now prefers `/micro\s*x|x50/i` pairs (macOS: `microX KEYBOARD` → `microX SOUND`; the old equal-name logic missed them).
+   Non-PROG device mode = warning, not blocker (COMBI PLAY still returns the program buffer — session IV).
+   Plain-language errors: permission denied, no ports, no Device Inquiry answer, incomplete dump; Retry + "choose ports manually".
+   Toasts: "Connected to microX", "Edit buffer synchronized", "Live sync active". Offline/librarian mode untouched.
+2. **Sticky header** (`AppHeader`): mIniX wordmark, LED + text status (offline/connecting/connected/live sync/error),
+   model·fw·ch, device mode, LCD-chip patch name, modified pill, undo/redo, last modified param, pinned param
+   (knob for numeric fields, option text for enums), Modern/Classic switch, Settings. Compacts on scroll (72/24 px hysteresis, rAF).
+3. **Settings modal** (`SettingsModal`): Appearance (themes, overrides, density), Workspace (pinned param, discard
+   confirmation, module visibility, reset layout), Device/MIDI (status, ports, auto-connect, advanced manual actions),
+   Backup/SysEx (full backup + download, import .syx for librarian, RAM-only copy), Project (name, purpose, repo,
+   upstream attribution, donate/community placeholders in `src/ui/shell/projectLinks.ts`). Focus trap, Escape, backdrop, focus restore.
+4. **ModuleGrid**: focusable grip button, keyboard reorder (arrows on grip, aria-live announcement), drop indicator,
+   ▲/▼ in Customize, Reset layout in toolbar, shared layout store (Settings ↔ grid), overflow-safe grid template.
+5. **Signal-flow modules**: Program → OSC1 → OSC2 → Filter1 → Filter2 → Amp → NEW Modulation (Pitch EG + LFOs) → FX → Arp → Arp grid → Test keyboard → Librarian.
+   Layout key bumped to `modern-v2` (old saved layouts are ignored once → new default order).
+   `SpecModule` renders three bands per section: choices / dense knobs / wide sliders.
+6. **Discard confirmation** (pref, default on) before librarian open/send, manual refresh/edit, re-connect.
+   Never gates the automatic panel Program-Change refresh (the synth already changed).
+7. **Pre-existing CSS bug fixed**: `tokens.css` was only pulled in via a CSS `@import` that the rolldown-vite pipeline dropped;
+   now imported from `design/theme.tsx` and `design/index.ts`. Also `.mx-card { margin: 0 }` neutralizes the legacy global `section` margin.
+8. Log is now a collapsed `<details>` with entry count.
+
+## Done (P1, partial)
+1. `src/ui/viz/` — `models.ts` (pure EG/LFO/filter point models), `ParameterVisualizer.tsx` (`EnvelopeViz`, `LfoViz`,
+   `FilterViz`, `VizPanel` toggle persisted in `minix-sync:viz`), `moduleViz.tsx` (null-safe editor wiring), `viz.css` (LCD look).
+   Wired at the top of Filter 1/2 (response + filter EG), Amp (OSC1 solid + OSC2 dashed), Modulation (pitch EG + OSC1 LFO1/LFO2).
+   Every frame is captioned "parametric estimate · not audio"; times are relative units, not seconds; PERF CC not included.
+   19/21 LFO waveforms modelled; `Guitar` and `Triangle Random` show "shape not modelled" instead of a guess.
+   Amp EG has no RELEASE LEVEL in the spec → release drawn to 0.
+2. Arp grid: when `live write` is on, a styled warning banner replaces the dim text:
+   "LIVE WRITE · volatile RAM only — not flash Write. Structural tone-cell edits may need 'restart arp' or a retrigger…".
+   `ArpPatternViewer` logic untouched.
+
+## Files touched
+- New: `src/ui/shell/{AppHeader.tsx, ConnectionPanel.tsx, SettingsModal.tsx, Toasts.tsx, prefs.ts, projectLinks.ts, shell.css}`
+- Modified: `src/App.tsx`, `src/ui/design/{ModuleGrid.tsx, ModuleCard.tsx, design.css, index.ts, theme.tsx}`,
+  `src/ui/system/ModuleGrid.tsx`, `src/ui/modern/{ModernWorkspace.tsx, fields.tsx, modern.css}`
+- **Not touched**: `src/core/`, `src/midi/`, arp grid logic (`src/ui/arp/`), classic mode.
+
+## Design decisions
+- Header is the always-visible "display" for blind units: patch name in an LCD chip, status never color-only.
+- Manual MIDI actions moved to Settings → Device (advanced), the happy path is one button.
+- Prefs in `localStorage` `minix-sync:prefs`; theme stays `microx-editor:theme`; layout `modern-v2`.
+
+## MIDI/SysEx risks (review when testing with hardware)
+- `App.tsx` pipeline functions now take explicit args (`openPorts(in,out)`, `identify()`, `probeModeState(id)`,
+  `probeCurrentProgram(id)`, `openPatchInEditor(p, id)`) to avoid stale React state inside one async flow.
+  Logic inside (ensureProgEdit, attachLiveSync, unsubscribe refs, 4 s poll, NRPN, 6D queue, PC debounce) is unchanged.
+- Auto-connect on load sends Device Inquiry + MODE&STATE + current-program dump request + mode change to PROG EDIT
+  (same as the previous manual flow). Disable in Settings → Device if undesired.
+- Header status "error" persists after a failed pipeline until the next successful connect.
+- No hot-plug (`statechange`) handling yet.
+
+## Mobile notes
+- Header wraps at 1024/768; modal goes single-column with horizontal tabs < 760 px; `.modern-wrap` stacks at 768.
+- Needs mobile-first redesign later: PERF rail (fixed 286 px), arp grid (48 columns), test keyboard, classic LCD page area.
+- Touch DnD is not supported by HTML5 drag events on iOS — keyboard/▲▼ reorder is the fallback.
+
+## Verification
+- `npm run build`: PASS. `npm run lint`: only the pre-existing `tools/hw/test-arp-performance.ts:20` error.
+- Headless Chrome smoke (offline, no Web MIDI permission available to the agent): home 1280/1024/768, settings sections,
+  connect-error state, compact header on scroll, classic mode, customize + keyboard reorder, editor open/dirty/pinned,
+  white/black/night, compact density. No horizontal overflow.
+- **Not validated**: real Web MIDI pipeline in Chrome, live sync LED/toasts, hardware. Requires the user.
+
+## Done (P1, batch 2)
+1. **Knob/InfoButton fix**: knob fields are column layout with ellipsized label row; `.mflabel` rows hosting an
+   InfoButton no longer clip the popover (the popover was completely invisible before — root cause of the user's report).
+   Slider fields no longer duplicate the raw value under the number input.
+2. **Layout map**: Customize removed from the grid toolbar; Settings → Workspace now has a 3-column drag-and-drop
+   map (wide modules span full rows) writing live to the shared layout store; keyboard reorder + visibility switches.
+3. **Curve widgets**: `viz-filter1/2`, `viz-amp`, `viz-mod` as wide modules, `defaultHidden` until enabled in the map.
+   Embedded VizPanels unchanged.
+4. **Librarian categories**: real names decoded from the backup's global data (program cat names at global bytes 328-583,
+   combination 584-839). Validated: Kombat A000=12 MotionSynth + video examples; Groovy Monsters combi=13 Complex & SE.
+   Video grid is column-major. Filter chips + per-row category + search matches category.
+5. **Session persistence**: autosave dirty editor to `minix-sync:session` (1 s debounce) + restore banner;
+   export/import patch as single fn-0x40 edit-buffer `.syx` (import rejects full backups with librarian-directed error);
+   "⇪ synth RAM" push button (guarded, skips confirm when pushing the same bytes already open).
+6. **Joystick**: X=pitch bend (springs to center), Y+=CC1, Y-=CC2; ~30/s throttle; keyboard arrows; channel messages only.
+7. **Step sequencer foundation** (`src/ui/seq/`, self-contained, no core/midi imports — reusable):
+   `types`/`engine` (25ms tick, 100ms lookahead, swing, tie-overlap handling, panic-on-stop, tempo-continuous) /
+   `recorder` (overdub quantize) / `SeqGrid` (paint/erase/velocity-drag, Korg note names) / `StepSequencer` (transport,
+   persisted in `minix-sync:seq`). Design doc: `docs/step-sequencer-design.md`.
+   Validated offline: `npx tsx tools/test-seq.ts` — all pass.
+   Module `seq` in modern mode; sequencer playback validated silent-safe offline.
+   CAVEAT documented in module info: synth arp output notes also arrive in the input stream and would be recorded.
+
+## HARDWARE VALIDATION 2026-12-05 (headless Chrome, permission granted via CDP, real microX fw 1.0.0b4 ch1)
+- Auto-connect fired on load: inquiry → mode & state (PROG EDIT) → 444-byte dump "TranceBellPad" → editor open.
+- Log confirmed: "synth confirmed in PROG EDIT — live sync is bidirectional", toasts fired, LED = live sync.
+- No parameters written; mode change to PROG EDIT is RAM-only. Screenshot: /tmp/minix-shots/v5-hardware-connect.png.
+
+## Done (sequencer deep work, user-requested)
+1. Tempo sync both ways with the program TEMPO the arp uses (byte 96, 40-240, func-41 RAM-only).
+   Hardware-verified headless: seq showed 137 = TranceBellPad tempo, badge ⇄ARP.
+2. Metronome: local WebAudio wood-click (FM1-inspired), beats + bar accent, scheduled ahead on the
+   audio clock from engine emission timestamps. Toggle in transport.
+3. Note duration capture in live rec: note-offs tracked per pitch, held time → gate (0.25-step quantize),
+   chords record whole, loop-wrap correct, edits-while-holding win, disarm finalizes.
+4. Sustained notes visible as tails in the grid; edit mode + len brush + edit panel (length/velocity/delete).
+5. Critical clock fix: rec quantization used mixed clocks (Date.now vs performance.now) — events now carry perfAt.
+Tests: tools/test-seq.ts extended (duration/chord/wrap/restruck/edit-wins/disarm) — all pass.
+Hardware-verified screenshots: v6-seq-editmode.png.
+
+## Done (sequencer round 2 + favorites + profile, user feedback batch)
+1. Click: beats now uniform-strong (the accent was masking them), bar accent = first beat of each 4/4 bar
+   so 32/48-step loops mark every bar seam; volume slider in transport.
+2. Step recording: rec armed with transport stopped = step entry. Keys write at the cursor with the brush
+   length and advance on release; chords write whole; rest ▸ / ◀ buttons; click a step number to reposition;
+   cursor column highlighted.
+3. Live rec fixes: (a) events now carry a monotonic id — the old index watermark misaligned permanently once
+   the host array hit its 400-event cap (the breakage with chords/fast playing); (b) chord snap — tones within
+   40 ms share the quantized step instead of splattering across the boundary; regression tests in test-seq.ts.
+4. Wrapped tails: gates crossing the loop end draw their continuation from step 1 (dotted left edge) — the
+   sustain was already correct in the engine (absolute-time note-offs, tie logic), the loss was visual.
+5. Pattern slots: named slots in localStorage + JSON export/import (minix-sync seq-patterns v1, validated merge).
+6. Click volume slider (0-100).
+7. Librarian favorites: subtle circle per row (empty = not fav, filled accent = fav), favorites tab across kinds,
+   cache-clear warning in the tab.
+8. App profile: Settings → Backup/SysEx exports/imports ONE versioned JSON (minix-sync-profile v1) holding every
+   minix-sync:* key — favorites, seq slots/sketch, layouts, prefs. This answers the format question: JSON because
+   it is human-readable, diffable, mergeable and a few KB — binary buys nothing here.
+9. PERF rail no longer slides under the sticky header (top offset below compacted header).
+
+## Done (chord recording root-cause fix)
+Live-rec chord tones were consumed in one synchronous pass, but each write was computed
+from the render-time pattern snapshot — the writes overwrote each other and only the last
+tone survived (exactly the reported "graba una nota de un acorde de 3"). The chord snap
+was working; the commits were racing. Fix: recorder writes are now functional updaters
+folded by React in order against the freshest state (setPattern signature changed to
+updater style; closeNote guard evaluated inside the updater). Regression test simulates
+React's batched-write semantics: three tones in one pass all land. If chords STILL drop
+notes after this, the next suspect is upstream: the arp consuming keys when running/latched.
+
+## Done (multi-lane sequencer, user-requested)
+- SeqSong: shared loop (length/spb/tempo/swing) + up to 8 lanes (A-H): name, mute, solo, per-lane
+  MIDI channel (drives different COMBI timbres), events. mergeSong() folds audible lanes for the engine;
+  per-note ch stamping; engine offs/panic carry channels. Lane bar: select/rename (dbl-click)/mute/solo/
+  channel/duplicate/remove(confirm)/add. Recording + step entry + editing always target the active lane.
+  Ghost notes: other audible lanes render as dashed outlines behind the active lane.
+- Section workflow: solo lanes = intro/A/B/bridge switching; duplicate = fast variations.
+- Persistence: serializeSong v2 (lanes + flags) in autosave, slots, export; parseSong migrates v1 files.
+- Tests: merge/mute/solo/channel stamp/roundtrip/v1 migration — all pass.
+- Verified headless on hardware: lanes A|B|C render, ghosts, mute dim, tempo bound at 120 ⇄arp.
+
+## Done (song mode chain + multi-select, user-requested)
+- Song mode: layers|song toggle; chain = ordered blocks {lane, repeats}; the engine plays one
+  lane's loop per block and swaps at bar boundaries (listener runs BEFORE boundary-step notes
+  are read — the new lane takes effect on the seam itself). Chain loops; the playing block
+  lights up; mute/solo don't apply in song mode (documented in tooltips).
+- Chain strip UI: −/+ repeats, ◀▶ reorder, ✕ remove, +lane append, auto-seeded from lanes on
+  first song-mode toggle. Persisted in song v2 (slots/autosave/export).
+- Multi-select in edit mode: click = single select, shift/ctrl+click toggles membership,
+  drag on empty cells draws a marquee rectangle selecting every note inside; crosshair cursor
+  on empty cells. Edit panel with N>1 offers set-vel / set-len / delete-all; Delete key works.
+- Pure chain helpers (chainStart/chainAdvance) shared between component and tests.
+- Verified headless: chain A×2→B×1 renders, playing block highlights, edit crosshair present.
+
+## Pending (ordered)
+1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
+   pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
+2. P1 — arp grid deep redesign (zoom/density, drag-paint velocity/gate lanes, note-name row labels) inside
+   `src/ui/arp/ArpPatternViewer.tsx` — respect select/paint, clear, blank melodic/rhythm, fixed tone pitches, restart arp.
+3. P1 — test keyboard character (key depth, web/MIDI-in/both states, octave/velocity/latch controls, scan-zone legibility).
+4. P1 — PERF rail polish (fixed 286 px width; collapse below ~900 px).
+5. DONE — knob label/info clip fixed in dc91a2a.
+6. Viz — optionally a tab-aware viz (OSC2 LFOs in Modulation), Guitar/Triangle Random shapes if documented.
+7. P2 — true free-position "tetris" layout (the map is order-based packing, by design for now).
+2. P2 — responsive finesse, micro-interactions, classic polish, mobile docs.
+
+## Commits
+- `03d5dfa` mIniX Sync P0: one-click connect pipeline, sticky header, settings modal, workspace UX
+- `f01a32b` mIniX Sync P1: parametric EG/LFO/filter visualizers and arp live-write banner
+- `dc91a2a` Fix knob field layout: labels visible, info popovers no longer clipped
+- `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
+- `e9baf02` sequencer: tempo sync, metronome, duration capture, sustained-note editing
+- `0c3f17a` sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
+- `c05e85f` recorder: functional-updater writes — chord tones no longer overwrite each other
+- `e57d676` multi-lane sequencer: A–H lanes, mute/solo, per-lane channel, ghosts, v2 storage
+- `b60027f` song-mode chain (blocks lane×repeats, live highlight) + multi-select marquee editing
+- `c3ccf7e` multi-lane chain steps: a song step can hold a SET of lanes playing together
+  (e.g. step 2 = B+C ×2). SeqChainBlock is now {lanes:number[], repeats:number} — repeats
+  belong to the step. Old {lane,repeats} files auto-migrate. Chain strip renders stacked lane
+  names; click a name to remove it from the step; lane chips are draggable — drop on a block
+  to add it to that step, drop on the 'drop lane' zone to append a new step. Engine merges the
+  step's lanes via chainBlockPattern (mute/solo still ignored in song mode). Tests updated.
+- `39a4369` song chain → SECTION COLUMNS: each chain step is now a card — editable
+  name (intro/verse/…), lanes stacked vertically inside (drop to add, click to remove),
+  per-step ×N repeats, reorder ✕, and a per-section ▶ CUE button: while playing it jumps
+  to that section at the next loop boundary; while stopped it stages it as the start point.
+  '+ section' appends an EMPTY section = a legal rest (silent for its repeats); empty
+  blocks no longer get filtered by normalizeSong. SeqChainBlock gained name?: string.
+  Piano roll: wheel inside the map scrolls the 0..127 register window (ctrl/horizontal
+  wheel pass through), 'v-zoom' slider sets row height, right-edge register track shows
+  window position (click jumps, ⌖ centers on the notes); the window auto-recenters when
+  all notes fall outside (lane switch / loaded slot).
+  LESSON: headless-Chrome validations MUST stop the transport before killing the browser —
+  a leftover play state keeps emitting notes + click to the real synth.
+- (this batch) BUGFIX — engine appeared dead (one click then silence, no notes): root cause
+  was NOT the engine but a React render loop starving the main thread. `handleWebNotesChange`
+  (ModernWorkspace) was a fresh closure each render; ArpTestKeyboard's notes effect depends
+  on it, so it re-fired every render and `setWebNotes` received a NEW array → state change →
+  render → refire → "Maximum update depth exceeded" floods. The churn starved the engine's
+  scheduler. Fix: useCallback + content-dedupe inside the functional updater (identical sets
+  return prev → bail). Diagnosed via CDP console.error wrapper capturing the dispatch stack.
+- (this batch) DRUM MAP per lane — when the loaded program has OSCILLATOR MODE=Drums
+  (byte 108 bits0-1), the kit number is read from the OSC1 "HI SAMPLE NO." word
+  (byte 134-135, verified against real backup: program "House Kit" → kit 5, etc.).
+  Each lane chip gets a `dr` toggle (disabled when no drum program is loaded);
+  a flagged lane renders the kit's populated keys only, labelled with the real
+  ROM sample names and a colored choke-group tag (EXCLUSIVE GROUP). Kit data was
+  generated into src/core/drumkits.ts from the official Voice Name List (923 drum
+  sample names, pages 36-38) + the per-key layout decoded from a real all-kits
+  dump in captures/ (TABLE 7: 16B name + 128 keys × 32B; hi sample +2/+3,
+  lo +14/+15, exclusive group +28, note-on enable +29 bit2). Regen: tools/gen-drumkits.ts.
+  SeqGrid's register window was refactored to index-based so a custom rowSource
+  (kit rows) shares the same scroll/nav/fit math as the chromatic piano.
+- (this batch) DRUM MAP per lane — when the loaded program has OSCILLATOR MODE=Drums
+  (byte 108 bits0-1), the kit number is read from the OSC1 "HI SAMPLE NO." word
+  (byte 134-135, verified against real backup: program "House Kit" → kit 5, etc.).
+  Each lane chip gets a `dr` toggle (disabled when no drum program is loaded);
+  a flagged lane renders the kit's populated keys only, labelled with the real
+  ROM sample names and a colored choke-group tag (EXCLUSIVE GROUP). Kit data was
+  generated into src/core/drumkits.ts from the official Voice Name List (923 drum
+  sample names, pages 36-38) + the per-key layout decoded from a real all-kits
+  dump in captures/ (TABLE 7: 16B name + 128 keys × 32B; hi sample +2/+3,
+  lo +14/+15, exclusive group +28, note-on enable +29 bit2). Regen: tools/gen-drumkits.ts.
+  SeqGrid's register window was refactored to index-based so a custom rowSource
+  (kit rows) shares the same scroll/nav/fit math as the chromatic piano.
+- (this batch) Combi/multi → synth clarified: editBufferDump already sent the right
+  fn per kind, but openPatchInEditor then ran ensureProgEdit and mounted the combi
+  bytes in the program editor (garbage fields). Now non-program patches send the
+  dump + say "press COMBI/MULTI on the panel to hear it"; `edit` on a combi is
+  refused with an info message (editor is program-only). ModuleDef.info widened
+  to ReactNode; the seq module info now carries a compact PROG-vs-COMBI channel
+  diagram (.mx-diag) explaining timbre/channel routing for drum lanes.
+- FACT CHECK on the real backup: all-programs dump = 640 records × 444 bytes
+  (512 + 128 GM). Drum programs sit mostly at index%16==4 (A-004 "Hard Style
+  Kit" kit=6, A-148 "Standard Kit 1" kit=0). "Studio Stage EP" = A-001 Single —
+  the user's piano→drums wheel observation is just adjacent program slots.
+- (this batch) BUGFIX — patch change bounce ("plays 1s then returns to previous patch").
+  Root cause VERIFIED on hardware with sxprobe/midimsg: while parked in PROG EDIT
+  (the app's resting state for live sync), the microX discards Program Change
+  entirely — MODE & STATE doesn't even update its program field, the buffer never
+  reloads, the panel's audition just reverts. Fix in `refreshEditor(reselectPc)`:
+  on an incoming panel PC the app now drops the synth to PROG PLAY (ensureMode
+  w/ retry), re-drives bank select (CC0/CC32 tracked in the monitor) + the PC it
+  saw, waits, then reads the buffer and re-enters PROG EDIT as before. Verified:
+  ProgEdit + PC ignored → play + resend lands "Vibraphone" in buffer + state.
+  Manual refresh button unchanged (no reselect arg).
+- (this batch) BUGFIX — COMBI button on the panel was dead while USB/app connected.
+  Cause: the PC handler treated EVERY incoming 0xc0 as "program changed" and ran
+  refreshEditor → ensureProgEdit, which yanked the synth back to PROG EDIT ~700ms
+  after the user pressed COMBI (combi selection emits a PC; the synth also emits
+  an unsolicited MODE & STATE on mode change — observed). Fix: the PC-triggered
+  refresh now queries MODE & STATE first; if the synth isn't in a PROG mode it
+  logs "respecting it" and returns without sending anything. Re-drive of the PC
+  only happens when actually in PROG EDIT; in PROG PLAY the PC already committed
+  and we go straight to the buffer re-read.
+- (this batch) Live patch name in COMBI/MULTI — the header patch chip used to stay on
+  the last program ("KOMBAT") while in combi mode. New `probeLivePatchName` requests
+  the currentCombination/currentMulti dump (fn 19/16 → 49/4a; name at data[0..15],
+  verified: "Mix it Up" on the real unit) and mirrors it in the header. Refetched on
+  each combi PC (refresh path) and once per entry into a non-PROG mode (mode poll);
+  cleared back to the editor patch name on return to PROG.
+- (this batch) `→ synth` on combination/multi now also mode-changes the synth to
+  COMBI PLAY / MULTI so the loaded patch actually sounds — before, the dump sat in
+  the combi buffer silently until the user pressed COMBI on the panel ("hace pausa
+  y no se mueve"). Other kinds (drumkit/global/arp) keep the old send-only path.
+- (this batch) `edit`/`openPatchInEditor` no longer yanks the synth out of
+  COMBI/MULTI: new `respectForeignMode` opt checks MODE & STATE first and opens the
+  program editor locally (no ensureProgEdit) when the synth is in a non-PROG mode.
+  Used by the connect probe and the librarian `edit` path. `→ synth` on a program
+  keeps pulling to PROG EDIT on purpose (= "make the synth play this").
+- (this log update)
+
+## Next session (cheap model)
+Start from "Pending" item 4 (small SmartField InfoButton layout fix), then item 1 (arp grid) in small commits.
+Run `npm run build`, `npm run lint` (only the pre-existing tools/hw error), `npx tsx tools/test-arp.ts` after arp changes.
+
+## Push
+Not pushed. Requires explicit user approval; only `origin UXRefactor`.
+
+## User test checklist before opening the PR
+1. Chrome/Edge: open app with synth connected → click Connect microX → stepper reaches ready, editor opens, LED shows "live sync".
+2. Change program on the panel → editor refreshes; edit a knob in the web → synth follows; undo/redo in header.
+3. Settings → Device: manual ports + Identify / Mode & state / Dump / Refresh still work.
+4. Settings → Backup: full backup + download; import .syx into librarian.
+5. Drag modules, keyboard reorder (focus grip + arrows), hide/show, reset layout; reload persists.
+6. Arp grid live write / restart arp unchanged.
+7. Themes white/black/night, compact density, 1280/1024/768 widths.
