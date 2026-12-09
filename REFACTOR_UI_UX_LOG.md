@@ -476,3 +476,19 @@ Verification: npm run build + lint (only known pre-existing diagnostics)
 
 Verification: npm run build + lint (only known pre-existing diagnostics)
 + test-combi + test-seq pass.
+
+### Classic mode: ClickPoint navigation pad (yapa item 2)
+
+- Hardware-style 4-way ClickPoint cluster in the classic-mode panel strip:
+  circular pad with up/down (cursor move), left/right (value decrement/
+  increment), center press (boolean toggle, Enter semantics) — flanked by
+  EXIT (close page menu) and MENU (page menu toggle) buttons, mirroring the
+  panel layout EXIT/CANCEL • ClickPoint • MENU/OK.
+- Maps directly onto the existing keyboard-navigation functions (no synthetic
+  events). Skeuomorphic styling: radial-gradient black pad, inset shadows,
+  press feedback. The pad cannot drive the real panel — the X50 MIDI imp has
+  no remote button emulation — it navigates the replica LCD only.
+- Note discovered this session: the microX White/Black hardware themes and
+  red-LCD token system already exist and are selectable in Settings.
+
+Verification: npm run build passes.
