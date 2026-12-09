@@ -343,17 +343,36 @@ export default function App() {
     try {
       const ch = identity.channel;
       if (reselectPc != null) {
-        // The microX discards Program Change while parked in PROG EDIT (verified: MODE &
-        // STATE never even updates the program field — the panel audition just reverts to
-        // the buffer). Drop to PLAY and re-drive bank select + PC so the panel's selection
-        // actually lands, then read the buffer and re-enter EDIT below.
-        // ACK alone is not proof the panel left EDIT — verify via ensureMode's retry loop.
-        const toPlay = await ensureMode(link, ch, Mode.ProgPlay, { attempts: 2, timeoutMs: 700 });
-        const { msb, lsb } = bankSelRef.current;
-        if (msb != null) link.send(new Uint8Array([0xb0 | ch, 0x00, msb]));
-        if (lsb != null) link.send(new Uint8Array([0xb0 | ch, 0x20, lsb]));
-        link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
-        await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
+        // A PC can mean two things: a program change in PROG, or a *combination* change
+        // after the user pressed COMBI on the panel. Check the real mode FIRST — if the
+        // synth left PROG, the PC belongs to a combi and forcing PROG EDIT back would
+        // yank the user out of combination mode entirely (that's what blocked COMBI).
+        let mode: number | null = null;
+        for (let i = 0; i < 2 && mode === null; i++) {
+          try {
+            const st = await requestReply(link, req.modeState(ch), (m) => modeFromState(m) !== null, 800);
+            mode = modeFromState(st);
+            setModeState(st);
+          } catch { /* retry once */ }
+        }
+        if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
+          say(`panel switched to ${modeLabel(mode)} — respecting it; editor stays on the last program`, 'info');
+          return;
+        }
+        if (mode === Mode.ProgEdit) {
+          // The microX discards Program Change while parked in PROG EDIT (verified: MODE &
+          // STATE never even updates the program field — the panel audition just reverts to
+          // the buffer). Drop to PLAY and re-drive bank select + PC so the panel's selection
+          // actually lands, then read the buffer and re-enter EDIT below.
+          // ACK alone is not proof the panel left EDIT — verify via ensureMode's retry loop.
+          const toPlay = await ensureMode(link, ch, Mode.ProgPlay, { attempts: 2, timeoutMs: 700 });
+          const { msb, lsb } = bankSelRef.current;
+          if (msb != null) link.send(new Uint8Array([0xb0 | ch, 0x00, msb]));
+          if (lsb != null) link.send(new Uint8Array([0xb0 | ch, 0x20, lsb]));
+          link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
+          await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
+        }
+        // ProgPlay: the PC already committed on the synth — nothing to re-drive.
       }
       const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
       const dump = parseDump(reply);
