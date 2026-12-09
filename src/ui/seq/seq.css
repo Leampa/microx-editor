@@ -74,8 +74,15 @@
 @keyframes seq-recpulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .seq-reclive { animation: none; } }
 
-.seq-grid-wrap { overflow-x: auto; max-width: 100%; padding-bottom: 4px; }
+.seq-grid-wrap { display: flex; align-items: stretch; gap: 4px; max-width: 100%; padding-bottom: 4px; }
+.seq-grid-view { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; height: 420px; max-height: 62vh; }
 .seq-grid { display: inline-block; min-width: min-content; border: 1px solid var(--mx-module-border); border-radius: 6px; overflow: hidden; background: var(--mx-panel-2); }
+
+.seq-gridnav { flex: 0 0 14px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0; }
+.seq-navtrack { position: relative; flex: 1 1 auto; width: 5px; border-radius: 3px; background: color-mix(in srgb, var(--mx-text) 8%, transparent); cursor: pointer; }
+.seq-navthumb { position: absolute; left: 0; right: 0; border-radius: 3px; background: color-mix(in srgb, var(--mx-accent) 55%, transparent); }
+.seq-navfit { font-size: 10px; line-height: 14px; padding: 0 2px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-navfit:hover { color: var(--mx-accent); }
 
 .seq-row { display: flex; align-items: stretch; }
 .seq-row + .seq-row { border-top: 1px solid color-mix(in srgb, var(--mx-module-border) 55%, transparent); }
@@ -112,7 +119,7 @@
 
 .seq-cell {
   flex: 0 0 var(--seq-step-w, 26px);
-  height: 15px;
+  height: var(--seq-row-h, 15px);
   padding: 0;
   border: none;
   border-right: 1px solid color-mix(in srgb, var(--mx-module-border) 45%, transparent);
@@ -204,32 +211,55 @@
 .seq-grid.seq-edit .seq-cell:not(.seq-on) { cursor: crosshair; }
 .seq-cell.seq-marquee { background: color-mix(in srgb, var(--mx-accent-2) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mx-accent-2) 35%, transparent); }
 
-/* song-mode chain strip */
+/* song-mode chain: section columns */
 .seq-songmode { display: inline-flex; gap: 3px; margin-left: auto; }
-.seq-chainbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 0; }
-.seq-chainlabel { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mx-text-dim, var(--mx-text)); margin-right: 2px; }
-.seq-chainblock {
-  display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px;
-  border: 1px solid var(--mx-module-border); border-radius: 3px; background: var(--mx-panel); font-size: 10px;
-}
-.seq-chainblock .seq-chainname { font-weight: 800; color: var(--mx-accent); }
-.seq-chainblock.seq-chainnow { border-color: var(--mx-accent-2); box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent-2) 45%, transparent); }
-.seq-chainblock.seq-chainnow .seq-chainname { color: var(--mx-accent-2); }
-.seq-chainrep { display: inline-flex; align-items: center; gap: 1px; font-family: ui-monospace, Menlo, monospace; }
-.seq-chainrep em { font-style: normal; font-size: 9px; min-width: 20px; text-align: center; }
-.seq-chainblock button { font-size: 8px; padding: 0 3px; line-height: 13px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
-.seq-chainblock button:hover { border-color: var(--mx-module-border); color: var(--mx-text); }
-.seq-chainadd { display: inline-flex; gap: 2px; }
-.seq-chainhint { font-size: 9px; }
+.seq-chainbar { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+.seq-chainlabel { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mx-text-dim, var(--mx-text)); margin-top: 18px; }
+.seq-sections { display: flex; align-items: stretch; gap: 5px; overflow-x: auto; max-width: 100%; padding: 1px; }
 
-/* multi-lane chain steps + drag&drop */
-.seq-chainlanes { display: inline-flex; align-items: center; gap: 1px; }
-.seq-chainlanes .seq-chainname { font-weight: 800; color: var(--mx-accent); padding: 0 2px; border: none; background: transparent; font-size: 10px; cursor: pointer; }
-.seq-chainlanes .seq-chainname:hover { color: var(--mx-accent-2); text-decoration: line-through; }
-.seq-chainlanes .seq-chainname + .seq-chainname::before { content: '+'; color: var(--mx-text-dim, var(--mx-text)); font-weight: 400; margin-right: 1px; }
-.seq-chainblock.seq-chaindrop { border-color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 15%, transparent); }
-.seq-chaindropzone {
-  font-size: 9px; color: var(--mx-text-dim, var(--mx-text)); padding: 3px 8px;
-  border: 1px dashed var(--mx-module-border); border-radius: 3px; user-select: none;
+.seq-section {
+  flex: 0 0 96px; display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--mx-module-border); border-radius: 5px; background: var(--mx-panel);
+  padding: 3px;
 }
-.seq-chaindropzone.seq-chaindrop { border-color: var(--mx-accent); color: var(--mx-accent); }
+.seq-section.seq-chainnow { border-color: var(--mx-accent-2); box-shadow: 0 0 7px color-mix(in srgb, var(--mx-accent-2) 45%, transparent); }
+.seq-section.seq-seccue { border-color: var(--mx-accent); border-style: dashed; }
+.seq-section.seq-chaindrop { border-color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 12%, transparent); }
+
+.seq-sechead { display: flex; align-items: center; gap: 2px; }
+.seq-sechead .seq-seccuebtn {
+  font-size: 8px; padding: 0 3px; line-height: 14px; border: 1px solid var(--mx-module-border); border-radius: 2px;
+  background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer;
+}
+.seq-sechead .seq-seccuebtn:hover { color: var(--mx-accent); border-color: var(--mx-accent); }
+.seq-sechead .seq-seccuebtn.seq-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.seq-secname {
+  flex: 1 1 auto; min-width: 0; font: 600 9px/1.4 ui-monospace, Menlo, monospace; letter-spacing: 0.04em;
+  background: transparent; color: var(--mx-text); border: none; border-bottom: 1px dashed transparent; padding: 1px 2px;
+}
+.seq-secname:focus { outline: none; border-bottom-color: var(--mx-accent); }
+.seq-secname::placeholder { color: var(--mx-text-dim, var(--mx-text)); font-weight: 400; }
+.seq-sechead > button:last-child { font-size: 8px; padding: 0 3px; line-height: 13px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-sechead > button:last-child:hover { color: var(--mx-text); }
+
+.seq-seclanes { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-height: 22px; justify-content: flex-start; }
+.seq-seclane {
+  display: block; width: 100%; text-align: center; font: 800 10px/1.6 ui-monospace, Menlo, monospace; letter-spacing: 0.1em;
+  color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mx-accent) 35%, transparent); border-radius: 3px; cursor: pointer; padding: 0;
+}
+.seq-seclane:hover { color: var(--mx-accent-2); border-color: var(--mx-accent-2); text-decoration: line-through; }
+.seq-secempty { font-size: 8px; color: var(--mx-text-dim, var(--mx-text)); text-align: center; padding: 4px 0; border: 1px dashed var(--mx-module-border); border-radius: 3px; }
+
+.seq-secfoot { display: flex; align-items: center; justify-content: center; gap: 1px; font-family: ui-monospace, Menlo, monospace; }
+.seq-secfoot em { font-style: normal; font-size: 9px; min-width: 22px; text-align: center; color: var(--mx-text); }
+.seq-secfoot button { font-size: 8px; padding: 0 3px; line-height: 13px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-secfoot button:hover { border-color: var(--mx-module-border); color: var(--mx-text); }
+
+.seq-section-add {
+  flex: 0 0 62px; font-size: 9px; font-weight: 700; color: var(--mx-text-dim, var(--mx-text));
+  border: 1px dashed var(--mx-module-border); border-radius: 5px; background: transparent; cursor: pointer;
+}
+.seq-section-add:hover, .seq-section-add.seq-chaindrop { color: var(--mx-accent); border-color: var(--mx-accent); }
+.seq-chainadd { display: inline-flex; gap: 2px; }
+.seq-chainhint { font-size: 9px; align-self: center; }

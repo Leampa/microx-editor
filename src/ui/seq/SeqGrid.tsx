@@ -9,7 +9,7 @@
  * - edit mode: clicking a filled cell selects it for the edit panel instead of erasing
  * Cells expose note name + velocity in their title; focus + Space/Enter toggles.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SeqPattern } from './types';
 import { addNote, hasNote, notesAt, removeNote } from './types';
@@ -38,11 +38,14 @@ export interface SeqGridProps {
   /** set of 'step:note' keys currently selected */
   selected?: Set<string>;
   onSelectionChange?: (sel: Set<string>) => void;
-  /** pitch rows visible, high→low (default C6..C2 window) */
+  /** initial register window: highest visible note + fallback row count before measured.
+   *  The window scrolls with the wheel inside the map; ctrl/horizontal scroll pass through */
   topNote?: number;
   rowCount?: number;
   /** horizontal pixels per step (zoom) */
   stepWidth?: number;
+  /** pixels per pitch row (vertical zoom) */
+  rowHeight?: number;
   /** step-entry cursor position (step recording) — highlighted column, header click repositions */
   entryStep?: number | null;
   onEntryStep?: (step: number) => void;
@@ -64,6 +67,7 @@ export function SeqGrid({
   topNote = 84,
   rowCount = 36,
   stepWidth = 26,
+  rowHeight = 15,
   entryStep = null,
   onEntryStep,
   ghostLanes = [],
@@ -71,6 +75,66 @@ export function SeqGrid({
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: SeqGridSelection; b: SeqGridSelection } | null>(null);
+
+  /* ---- register window: a slice of the 0..127 piano, scrolled by the wheel ---- */
+  const clampTop = (t: number, rc: number) => Math.min(Math.max(t, rc - 1), 127);
+  const [topN, setTopN] = useState(topNote);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [viewH, setViewH] = useState(0);
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewH(el.clientHeight));
+    ro.observe(el);
+    setViewH(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+  const visRows = viewH > 0 ? Math.max(8, Math.min(96, Math.floor((viewH - 22) / rowHeight))) : rowCount;
+  useEffect(() => { setTopN((t) => clampTop(t, visRows)); }, [visRows]);
+  const top = clampTop(topN, visRows);
+
+  // wheel inside the map = scroll the register window (plain vertical wheel only —
+  // horizontal/trackpad-x and browser-zoom chords pass through untouched)
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const h = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const mag = Math.max(1, Math.min(12, Math.round(Math.abs(e.deltaY) / 24)));
+      setTopN((t) => t - Math.sign(e.deltaY) * mag);
+    };
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  }, []);
+
+  // when every note sits outside the window (lane switch, loaded slot), recenter on the content
+  const contentCenter = useCallback((): { lo: number; hi: number } | null => {
+    let lo = 127, hi = 0, n = 0;
+    const scan = (ev: Record<number, { note: number }[]>) => {
+      for (const list of Object.values(ev)) for (const x of list) { if (x.note < lo) lo = x.note; if (x.note > hi) hi = x.note; n++; }
+    };
+    scan(pattern.events);
+    for (const gl of ghostLanes) scan(gl.events);
+    return n ? { lo, hi } : null;
+  }, [pattern.events, ghostLanes]);
+  useEffect(() => {
+    const c = contentCenter();
+    if (!c) return;
+    setTopN((t) => {
+      const tt = clampTop(t, visRows);
+      if (c.hi >= tt - visRows + 1 && c.lo <= tt) return tt; // something already visible — don't steal the view
+      return clampTop(Math.round((c.hi + c.lo) / 2 + visRows / 2), visRows);
+    });
+  }, [contentCenter, visRows]);
+
+  const navJump = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const frac = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+    const note = 127 - frac * 127;
+    setTopN(clampTop(Math.round(note + visRows / 2), visRows));
+  };
 
   const apply = useCallback((step: number, note: number) => {
     const m = drag.current.mode;
@@ -168,7 +232,7 @@ export function SeqGrid({
     setMarquee(null);
   };
 
-  const rows = Array.from({ length: rowCount }, (_, i) => topNote - i);
+  const rows = Array.from({ length: visRows }, (_, i) => top - i).filter((n) => n >= 0);
   const steps = Array.from({ length: pattern.length }, (_, i) => i);
   const playStep = playhead == null ? -1 : Math.floor(playhead) % pattern.length;
 
@@ -187,7 +251,8 @@ export function SeqGrid({
 
   return (
     <div className="seq-grid-wrap">
-      <div className={`seq-grid${mode === 'edit' ? ' seq-edit' : ''}`} style={{ '--seq-step-w': `${stepWidth}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
+      <div className="seq-grid-view" ref={viewRef}>
+      <div className={`seq-grid${mode === 'edit' ? ' seq-edit' : ''}`} style={{ '--seq-step-w': `${stepWidth}px`, '--seq-row-h': `${rowHeight}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
         {/* header row: step numbers with beat accents */}
         <div className="seq-row seq-head">
           <span className="seq-rowlabel" />
@@ -257,6 +322,21 @@ export function SeqGrid({
             </div>
           );
         })}
+      </div>
+      </div>
+      <div className="seq-gridnav" title="register view — click to jump; the wheel scrolls the map">
+        <div className="seq-navtrack" onClick={navJump}>
+          <div className="seq-navthumb" style={{ top: `${((127 - top) / 127) * 100}%`, height: `${Math.min(100, (visRows / 128) * 100)}%` }} />
+        </div>
+        <button
+          type="button"
+          className="seq-navfit"
+          title="center the view on the notes"
+          onClick={() => {
+            const c = contentCenter();
+            if (c) setTopN(clampTop(Math.round((c.hi + c.lo) / 2 + visRows / 2), visRows));
+          }}
+        >⌖</button>
       </div>
       {velEdit && <div className="seq-velhint">velocity {velEdit.value}</div>}
     </div>

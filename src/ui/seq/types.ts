@@ -44,10 +44,13 @@ export interface SeqLane {
 /** one step of the song-mode chain: play THIS SET of lanes together for N loops, then move on.
  *  Multi-lane blocks merge their lanes (per-lane channel stamps still apply). */
 export interface SeqChainBlock {
-  /** indices into SeqSong.lanes — the lanes that sound together during this step */
+  /** indices into SeqSong.lanes — the lanes that sound together during this step.
+   *  An empty set is a legal rest: the section stays silent for its repeats. */
   lanes: number[];
   /** how many times this step's loop plays before advancing (1..64) — belongs to the step, not the lane */
   repeats: number;
+  /** optional user label (section name like "intro" / "verse") */
+  name?: string;
 }
 
 /** multi-lane song: the lanes are parallel note maps over one shared loop.
@@ -191,9 +194,9 @@ export function normalizeSong(song: SeqSong): SeqSong {
       // v2 compat: single-lane blocks {lane, repeats} migrate to {lanes:[lane], repeats}
       const rawLanes = Array.isArray(b?.lanes) ? b.lanes : b && 'lane' in (b as object) ? [(b as unknown as { lane: number }).lane] : [];
       const lanes = [...new Set(rawLanes.map((x) => Math.round(x)))].filter((x) => x >= 0 && x < laneCount);
-      return { lanes, repeats: Math.min(Math.max(Math.round(b?.repeats ?? 1) || 1, 1), 64) };
-    })
-    .filter((b) => b.lanes.length > 0);
+      const name = typeof b?.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 16) : undefined;
+      return { lanes, repeats: Math.min(Math.max(Math.round(b?.repeats ?? 1) || 1, 1), 64), name };
+    });
   const lanes = (Array.isArray(song.lanes) ? song.lanes : [])
     .slice(0, SEQ_MAX_LANES)
     .map((l, i) => {

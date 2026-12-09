@@ -87,6 +87,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
     }
   });
   const [zoom, setZoom] = useState(26);
+  const [vzoom, setVzoom] = useState(15);
   const [playhead, setPlayhead] = useState<number | null>(null);
   /** song mode: which chain block is currently emitting (UI highlight); -1 = none */
   const [chainNow, setChainNow] = useState(-1);
@@ -97,6 +98,23 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   tempoRef.current = tempo;
   const activeLaneRef = useRef(activeLane);
   activeLaneRef.current = activeLane;
+
+  /* In song mode the engine always plays ONE lane's loop. The chain defines which
+   * lane plays for how many loops; at each emitted bar boundary (step 0) we consume
+   * one repeat and, when the block is exhausted, swap the engine pattern to the next
+   * block's lane. The swap lands inside the engine's emit listener — which runs before
+   * that boundary step's notes are read, so the new lane takes effect on the seam itself. */
+  const chainPosRef = useRef<ChainPos | null>(null);
+  /** pending section jump while playing (fires at the next loop boundary) */
+  const cueRef = useRef<number | null>(null);
+  const [chainCue, setChainCue] = useState<number | null>(null);
+  const applyChainEntry = (pos: ChainPos | null) => {
+    const chain = songRef.current.chain ?? [];
+    const block = pos ? chain[pos.entry] : undefined;
+    engine.setPattern(block ? chainBlockPattern(songRef.current, block) : mergeSong(songRef.current));
+    setChainNow(block ? pos!.entry : -1);
+  };
+  const songMode = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
 
   const engine = useMemo(() => new SeqEngine(host, { channel }), [host, channel]);
   const recorder = useMemo(() => new SeqRecorder({
@@ -117,13 +135,16 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       setChainNow(-1);
       engine.setPattern(mergeSong(song));
     } else if (!playing) {
-      // staged chain: show what will play first
-      const pos = chainStart(song.chain!);
-      chainPosRef.current = pos;
-      applyChainEntry(pos);
+      // staged chain: the cued section (if any) is where playback will start
+      const chain = song.chain!;
+      const staged = chainCue != null && chainCue < chain.length
+        ? { entry: chainCue, barsLeft: chain[chainCue]!.repeats }
+        : chainStart(chain);
+      chainPosRef.current = staged;
+      applyChainEntry(staged);
     }
     // while playing, the boundary listener owns pattern swaps
-  }, [engine, song, playing]);
+  }, [engine, song, playing, chainCue]);
   useEffect(() => { engine.setTempo(tempo); }, [engine, tempo]);
   useEffect(() => { engine.setSwing(swing); }, [engine, swing]);
 
@@ -229,27 +250,22 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const paintLenRef = useRef(paintLen);
   paintLenRef.current = paintLen;
 
-  /* ---- song-mode chain scheduling ---------------------------------------------
-   * In song mode the engine always plays ONE lane's loop. The chain defines which
-   * lane plays for how many loops; at each emitted bar boundary (step 0) we consume
-   * one repeat and, when the block is exhausted, swap the engine pattern to the next
-   * block's lane. The swap lands inside the engine's emit listener — which runs before
-   * that boundary step's notes are read, so the new lane takes effect on the seam itself. */
-  const chainPosRef = useRef<ChainPos | null>(null);
-  const applyChainEntry = (pos: ChainPos | null) => {
-    const chain = songRef.current.chain ?? [];
-    const block = pos ? chain[pos.entry] : undefined;
-    engine.setPattern(block ? chainBlockPattern(songRef.current, block) : mergeSong(songRef.current));
-    setChainNow(block ? pos!.entry : -1);
-  };
-  const songMode = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
+  /* ---- song-mode chain scheduling ------------------------------------------- */
   useEffect(() => {
     if (!songMode || !playing) return;
     return engine.onStep((step, _abs) => {
       if (step !== 0) return;
       const chain = songRef.current.chain ?? [];
       if (!chain.length || !chainPosRef.current) return;
-      chainPosRef.current = chainAdvance(chain, chainPosRef.current);
+      const pending = cueRef.current;
+      if (pending != null && chain[pending]) {
+        // cued section takes over at this boundary with its full repeat count
+        chainPosRef.current = { entry: pending, barsLeft: chain[pending].repeats };
+        cueRef.current = null;
+        setChainCue(null);
+      } else {
+        chainPosRef.current = chainAdvance(chain, chainPosRef.current);
+      }
       applyChainEntry(chainPosRef.current);
     });
   }, [engine, songMode, playing]);
@@ -284,8 +300,25 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       setPlaying(true);
     }
   };
+  const cueSection = (i: number) => {
+    const chain = songRef.current.chain ?? [];
+    const block = chain[i];
+    if (!block || !songMode) return;
+    if (playing) {
+      // queued: the jump lands exactly on the next loop boundary
+      cueRef.current = i;
+      setChainCue(i);
+    } else {
+      // stopped: stage it as the start point — the pattern (and ghosts) update immediately
+      chainPosRef.current = { entry: i, barsLeft: block.repeats };
+      applyChainEntry(chainPosRef.current);
+      setChainCue(i);
+    }
+  };
+
   const stop = () => {
     engine.stop();
+    cueRef.current = null;
     setPlaying(false);
     if (recording) {
       recorder.disarm();
@@ -433,56 +466,83 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       </div>
       {song.mode === 'song' && (
         <div className="seq-chainbar" role="group" aria-label="song chain">
-          <span className="seq-chainlabel">chain</span>
-          {(song.chain ?? []).map((b, i) => (
-            <span
-              key={i}
-              className={`seq-chainblock${i === chainNow && playing ? ' seq-chainnow' : ''}`}
-              title={`step ${i + 1}: ${b.lanes.map((li) => song.lanes[li]?.name ?? '?').join(' + ')} ×${b.repeats} — drop a lane here to add it to this step; click a name to remove it`}
+          <span className="seq-chainlabel">song</span>
+          <div className="seq-sections" role="list">
+            {(song.chain ?? []).map((b, i) => {
+              const isNow = i === chainNow && playing;
+              const isCue = i === chainCue;
+              return (
+                <div
+                  key={i}
+                  role="listitem"
+                  className={`seq-section${isNow ? ' seq-chainnow' : ''}${isCue ? ' seq-seccue' : ''}`}
+                  title={`section ${i + 1} — drop a lane here to add it; the lit section is playing`}
+                  onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-seq-lane')) { e.preventDefault(); e.currentTarget.classList.add('seq-chaindrop'); } }}
+                  onDragLeave={(e) => e.currentTarget.classList.remove('seq-chaindrop')}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.classList.remove('seq-chaindrop');
+                    const li = Number(e.dataTransfer.getData('application/x-seq-lane'));
+                    if (Number.isInteger(li)) setChain((c) => c.map((x, j) => (j === i && !x.lanes.includes(li) ? { ...x, lanes: [...x.lanes, li].sort((a, b2) => a - b2) } : x)));
+                  }}
+                >
+                  <div className="seq-sechead">
+                    <button
+                      type="button"
+                      className={`seq-seccuebtn${isCue ? ' seq-on' : ''}`}
+                      title={playing ? `cue section ${i + 1} — it takes over at the next loop boundary` : `start playback from section ${i + 1}`}
+                      onClick={() => cueSection(i)}
+                    >▶</button>
+                    <input
+                      className="seq-secname"
+                      value={b.name ?? ''}
+                      placeholder={`sec ${i + 1}`}
+                      maxLength={12}
+                      title="section name — intro, verse, bridge…"
+                      onChange={(e) => setChain((c) => c.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                    />
+                    <button type="button" title="remove this section" onClick={() => setChain((c) => c.filter((_, j) => j !== i))}>✕</button>
+                  </div>
+                  <div className="seq-seclanes">
+                    {b.lanes.map((li) => (
+                      <button
+                        key={li}
+                        type="button"
+                        className="seq-seclane"
+                        title={`remove lane ${song.lanes[li]?.name ?? '?'} from this section`}
+                        onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, lanes: x.lanes.filter((v) => v !== li) } : x)))}
+                      >
+                        {song.lanes[li]?.name ?? '?'}
+                      </button>
+                    ))}
+                    {!b.lanes.length && <span className="seq-secempty">rest — drop lanes</span>}
+                  </div>
+                  <div className="seq-secfoot">
+                    {i > 0 && <button type="button" title="move earlier" onClick={() => setChain((c) => { const n = [...c]; [n[i - 1], n[i]] = [n[i]!, n[i - 1]!]; return n; })}>◀</button>}
+                    <button type="button" title="fewer repeats" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.max(1, x.repeats - 1) } : x)))}>−</button>
+                    <em>×{b.repeats}</em>
+                    <button type="button" title="more repeats" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.min(64, x.repeats + 1) } : x)))}>+</button>
+                    {i < (song.chain?.length ?? 0) - 1 && <button type="button" title="move later" onClick={() => setChain((c) => { const n = [...c]; [n[i], n[i + 1]] = [n[i + 1]!, n[i]!]; return n; })}>▶</button>}
+                  </div>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="seq-section-add"
+              title="add an empty section (it plays as a rest until you drop lanes on it) — or drop a lane here to create the section already filled"
+              onClick={() => setChain((c) => [...c, { lanes: [], repeats: 1 }])}
               onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-seq-lane')) { e.preventDefault(); e.currentTarget.classList.add('seq-chaindrop'); } }}
               onDragLeave={(e) => e.currentTarget.classList.remove('seq-chaindrop')}
               onDrop={(e) => {
                 e.preventDefault();
                 e.currentTarget.classList.remove('seq-chaindrop');
                 const li = Number(e.dataTransfer.getData('application/x-seq-lane'));
-                if (Number.isInteger(li)) setChain((c) => c.map((x, j) => (j === i && !x.lanes.includes(li) ? { ...x, lanes: [...x.lanes, li].sort((a, b2) => a - b2) } : x)));
+                if (Number.isInteger(li)) setChain((c) => [...c, { lanes: [li], repeats: 1 }]);
               }}
-            >
-              <span className="seq-chainlanes">
-                {b.lanes.map((li) => (
-                  <button key={li} type="button" className="seq-chainname" title={`remove ${song.lanes[li]?.name ?? '?'} from this step`} onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, lanes: x.lanes.filter((v) => v !== li) } : x)).filter((x) => x.lanes.length > 0))}>
-                    {song.lanes[li]?.name ?? '?'}
-                  </button>
-                ))}
-              </span>
-                <span className="seq-chainrep">
-                  <button type="button" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.max(1, x.repeats - 1) } : x)))}>−</button>
-                  <em>×{b.repeats}</em>
-                  <button type="button" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.min(64, x.repeats + 1) } : x)))}>+</button>
-                </span>
-                {i > 0 && <button type="button" title="move earlier" onClick={() => setChain((c) => { const n = [...c]; [n[i - 1], n[i]] = [n[i]!, n[i - 1]!]; return n; })}>◀</button>}
-                {i < (song.chain?.length ?? 0) - 1 && <button type="button" title="move later" onClick={() => setChain((c) => { const n = [...c]; [n[i], n[i + 1]] = [n[i + 1]!, n[i]!]; return n; })}>▶</button>}
-                <button type="button" title="remove from chain" onClick={() => setChain((c) => c.filter((_, j) => j !== i))}>✕</button>
-              </span>
-          ))}
-          <span className="seq-chainadd">
-            {song.lanes.map((l, i) => (
-              <button key={i} type="button" className="seq-minibtn" title={`append ${l.name} as a new chain step`} onClick={() => setChain((c) => [...c, { lanes: [i], repeats: 1 }])}>+{l.name}</button>
-            ))}
-          </span>
-          <span
-            className="seq-chaindropzone"
-            title="or drag a lane chip here to append a new step"
-            onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-seq-lane')) { e.preventDefault(); e.currentTarget.classList.add('seq-chaindrop'); } }}
-            onDragLeave={(e) => e.currentTarget.classList.remove('seq-chaindrop')}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.currentTarget.classList.remove('seq-chaindrop');
-              const li = Number(e.dataTransfer.getData('application/x-seq-lane'));
-              if (Number.isInteger(li)) setChain((c) => [...c, { lanes: [li], repeats: 1 }]);
-            }}
-          >⇣ drop lane</span>
-          <span className="dim seq-chainhint">{song.chain?.length ? 'loops the whole chain — the lit step is playing' : 'append lanes or drag them here to build the song order'}</span>
+            >+ section</button>
+          </div>
+          <span className="dim seq-chainhint">{song.chain?.length ? 'loops the whole chain · ▶ cues a section for live' : 'add sections and drag lanes onto them to build the song order'}</span>
         </div>
       )}
       <div className="seq-transport">
@@ -545,6 +605,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         </label>
         <label className="seq-ctl">zoom
           <input type="range" min={16} max={48} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
+        </label>
+        <label className="seq-ctl" title="vertical zoom — row height; the wheel scrolls the register inside the map">v-zoom
+          <input type="range" min={10} max={24} value={vzoom} onChange={(e) => setVzoom(Number(e.target.value))} />
         </label>
         <button type="button" className="seq-clear" onClick={() => { editActiveLane((lp) => ({ ...lp, events: {} })); setSelection(new Set()); }} title={`clear lane ${lane.name}`}>clear</button>
         {recording && !playing && (
@@ -662,6 +725,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         selected={selection}
         onSelectionChange={setSelection}
         stepWidth={zoom}
+        rowHeight={vzoom}
         entryStep={recording && !playing ? entryStep : null}
         onEntryStep={recording && !playing ? setEntryStep : undefined}
         ghostLanes={ghostLanes.filter((g) => g.audible).map((g) => ({ events: g.events, tint: g.tint }))}
