@@ -376,3 +376,27 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
   func 0x6D; combi-level arp A/B assign + pattern/tempo params live in
   TABLE 5 (08-0B,xx) and combi TABLE 2 ~offset 96+. Viable future features:
   combi arp control panel + arp pattern editor (seq-style grid).
+
+## Session 2026-12-09 (combi arp panel)
+
+- combi.ts: parsed the combi-level arpeggiator block (TABLE 2 offsets 79,
+  94-117) — combiArp() returns tempo/sw/runA/runB, gate/vel/len knob ctrls and
+  both 10-byte arp units (pattern, octave|res packed byte, gate, velocity,
+  swing, sort|latch|keySync|keyboard flags, key/vel zones). Verified against
+  the real backup: "Groovy Monsters" runs arp A on Preset-4 (T4) and arp B on
+  U163 in Step mode — the drum grid driving timbres 6-8.
+- applyCombiArpParam() mirrors arp params into dump bytes; combiArpParamChange()
+  sends func 41 with mode-shifted group ids (PLAY 08/09/0A, EDIT 09/0A/0B —
+  sub numbers are shared). combiArpGroupFromId() decodes inbound ids.
+- App.tsx: combiArpEdit mirrors + transmits only in confirmed combi modes;
+  in COMBI PLAY unit subs are gated to TABLE 5's whitelist (pattern, res,
+  octave, sort, latch, keySync, kbd) — others log "needs COMBI EDIT".
+  Inbound func 41 on arp ids mirrors back into activeCombi.
+- CombiModule: new "arp" column (assign badge per timbre, read-only — byte
+  +19 needs COMBI EDIT n,27) + ARP panel: on/off, tempo, gate/vel/len knob
+  ctrls, per-unit A/B cards with run toggle, pattern select (Preset-0-4 +
+  U000-U215 with backup names), res/oct/flag toggles, read-only gate/vel/
+  swing, and a "grid" button jumping to the Arpeggiator module (stops
+  follow-program-arp, selects the user pattern).
+- Hardware pending: whether the unit accepts 08-0A func-41 in COMBI PLAY for
+  all whitelisted subs; NAC behavior on pattern values > 0xDC (U215).
