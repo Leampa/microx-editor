@@ -221,3 +221,15 @@
 .seq-chainblock button:hover { border-color: var(--mx-module-border); color: var(--mx-text); }
 .seq-chainadd { display: inline-flex; gap: 2px; }
 .seq-chainhint { font-size: 9px; }
+
+/* multi-lane chain steps + drag&drop */
+.seq-chainlanes { display: inline-flex; align-items: center; gap: 1px; }
+.seq-chainlanes .seq-chainname { font-weight: 800; color: var(--mx-accent); padding: 0 2px; border: none; background: transparent; font-size: 10px; cursor: pointer; }
+.seq-chainlanes .seq-chainname:hover { color: var(--mx-accent-2); text-decoration: line-through; }
+.seq-chainlanes .seq-chainname + .seq-chainname::before { content: '+'; color: var(--mx-text-dim, var(--mx-text)); font-weight: 400; margin-right: 1px; }
+.seq-chainblock.seq-chaindrop { border-color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 15%, transparent); }
+.seq-chaindropzone {
+  font-size: 9px; color: var(--mx-text-dim, var(--mx-text)); padding: 3px 8px;
+  border: 1px dashed var(--mx-module-border); border-radius: 3px; user-select: none;
+}
+.seq-chaindropzone.seq-chaindrop { border-color: var(--mx-accent); color: var(--mx-accent); }

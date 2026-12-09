@@ -41,11 +41,12 @@ export interface SeqLane {
   events: Record<number, SeqNote[]>;
 }
 
-/** one block of the song-mode chain: play this lane's loop N times, then move on */
+/** one step of the song-mode chain: play THIS SET of lanes together for N loops, then move on.
+ *  Multi-lane blocks merge their lanes (per-lane channel stamps still apply). */
 export interface SeqChainBlock {
-  /** index into SeqSong.lanes */
-  lane: number;
-  /** how many times the lane's loop plays before advancing (1..64) */
+  /** indices into SeqSong.lanes — the lanes that sound together during this step */
+  lanes: number[];
+  /** how many times this step's loop plays before advancing (1..64) — belongs to the step, not the lane */
   repeats: number;
 }
 
@@ -154,12 +155,12 @@ export function laneAudible(lane: SeqLane, anySolo: boolean): boolean {
   return anySolo ? !!lane.solo : true;
 }
 
-/** merge the audible lanes into the single pattern the engine plays; lane channels stamp each note */
-export function mergeSong(song: SeqSong): SeqPattern {
-  const anySolo = song.lanes.some((l) => l.solo);
+/** merge the given lanes into one pattern — per-lane channel overrides stamp each note */
+export function mergeLanes(song: SeqSong, idxs: number[]): SeqPattern {
   const events: Record<number, SeqNote[]> = {};
-  for (const lane of song.lanes) {
-    if (!laneAudible(lane, anySolo)) continue;
+  for (const i of idxs) {
+    const lane = song.lanes[i];
+    if (!lane) continue;
     for (const [k, list] of Object.entries(lane.events)) {
       const step = Number(k);
       const stamped = list.map((n) => (lane.ch != null ? { ...n, ch: lane.ch } : n));
@@ -169,13 +170,30 @@ export function mergeSong(song: SeqSong): SeqPattern {
   return { length: song.length, stepsPerBeat: song.stepsPerBeat, events };
 }
 
+/** merge the audible lanes into the single pattern the engine plays; lane channels stamp each note */
+export function mergeSong(song: SeqSong): SeqPattern {
+  const anySolo = song.lanes.some((l) => l.solo);
+  return mergeLanes(song, song.lanes.map((l, i) => ({ l, i })).filter(({ l }) => laneAudible(l, anySolo)).map(({ i }) => i));
+}
+
+/** what a song-mode chain step sounds like: its lanes merged (mute/solo do not apply in song mode) */
+export function chainBlockPattern(song: SeqSong, block: SeqChainBlock): SeqPattern {
+  return mergeLanes(song, block.lanes);
+}
+
 /** normalize a song: loop shape + every lane's events inside it */
 export function normalizeSong(song: SeqSong): SeqSong {
   const length = Math.min(Math.max(Math.round(song.length) || 16, 1), SEQ_LIMITS.maxSteps);
   const stepsPerBeat = [1, 2, 4, 8].includes(song.stepsPerBeat) ? song.stepsPerBeat : 4;
+  const laneCount = Array.isArray(song.lanes) ? song.lanes.length : 0;
   const chain = (Array.isArray(song.chain) ? song.chain : [])
-    .map((b) => ({ lane: Math.round(b?.lane ?? -1), repeats: Math.min(Math.max(Math.round(b?.repeats ?? 1) || 1, 1), 64) }))
-    .filter((b) => b.lane >= 0 && b.lane < (Array.isArray(song.lanes) ? song.lanes.length : 0));
+    .map((b) => {
+      // v2 compat: single-lane blocks {lane, repeats} migrate to {lanes:[lane], repeats}
+      const rawLanes = Array.isArray(b?.lanes) ? b.lanes : b && 'lane' in (b as object) ? [(b as unknown as { lane: number }).lane] : [];
+      const lanes = [...new Set(rawLanes.map((x) => Math.round(x)))].filter((x) => x >= 0 && x < laneCount);
+      return { lanes, repeats: Math.min(Math.max(Math.round(b?.repeats ?? 1) || 1, 1), 64) };
+    })
+    .filter((b) => b.lanes.length > 0);
   const lanes = (Array.isArray(song.lanes) ? song.lanes : [])
     .slice(0, SEQ_MAX_LANES)
     .map((l, i) => {
