@@ -22,6 +22,8 @@ export interface SeqGridSelection {
   note: number;
 }
 
+export const selKey = (step: number, note: number) => `${step}:${note}`;
+
 export interface SeqGridProps {
   pattern: SeqPattern;
   onPattern: (p: SeqPattern) => void;
@@ -30,10 +32,12 @@ export interface SeqGridProps {
   paintVelocity: number;
   /** brush length in steps for newly painted notes */
   paintLen?: number;
-  /** paint: click toggles/paints. edit: clicking a filled cell selects it instead of erasing */
+  /** paint: click toggles/paints. edit: click selects, shift/ctrl+click multi-selects,
+   *  drag on empty cells draws a marquee that selects every note in the rectangle */
   mode?: 'paint' | 'edit';
-  selected?: SeqGridSelection | null;
-  onSelect?: (sel: SeqGridSelection | null) => void;
+  /** set of 'step:note' keys currently selected */
+  selected?: Set<string>;
+  onSelectionChange?: (sel: Set<string>) => void;
   /** pitch rows visible, high→low (default C6..C2 window) */
   topNote?: number;
   rowCount?: number;
@@ -46,7 +50,7 @@ export interface SeqGridProps {
   ghostLanes?: { events: Record<number, { note: number; gate: number; velocity: number }[]>; tint: number }[];
 }
 
-type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | null;
+type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | 'marquee' | null;
 
 export function SeqGrid({
   pattern,
@@ -55,8 +59,8 @@ export function SeqGrid({
   paintVelocity,
   paintLen = 1,
   mode = 'paint',
-  selected = null,
-  onSelect,
+  selected,
+  onSelectionChange,
   topNote = 84,
   rowCount = 36,
   stepWidth = 26,
@@ -66,6 +70,7 @@ export function SeqGrid({
 }: SeqGridProps): ReactNode {
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ a: SeqGridSelection; b: SeqGridSelection } | null>(null);
 
   const apply = useCallback((step: number, note: number) => {
     const m = drag.current.mode;
@@ -83,10 +88,24 @@ export function SeqGrid({
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const filled = hasNote(pattern, step, note);
     const existing = notesAt(pattern, step).find((n) => n.note === note);
-    if (mode === 'edit' && filled) {
-      // edit mode: plain click selects; vertical drag still edits velocity in place
-      drag.current = { mode: 'select', startY: e.clientY, startVel: existing?.velocity ?? paintVelocity, step, note };
-      onSelect?.({ step, note });
+    if (mode === 'edit') {
+      if (filled) {
+        // click selects; shift/ctrl+click toggles membership in the multi-selection
+        drag.current = { mode: 'select', startY: e.clientY, startVel: existing?.velocity ?? paintVelocity, step, note };
+        const key = selKey(step, note);
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          const next = new Set(selected ?? []);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          onSelectionChange?.(next);
+        } else {
+          onSelectionChange?.(new Set([key]));
+        }
+      } else {
+        // empty cell: a drag starts a marquee rectangle over the grid
+        drag.current = { mode: 'marquee', startY: e.clientY, startVel: paintVelocity, step, note };
+        setMarquee({ a: { step, note }, b: { step, note } });
+      }
       return;
     }
     drag.current = {
@@ -103,6 +122,10 @@ export function SeqGrid({
     if (!drag.current.mode || e.buttons === 0) return;
     if (drag.current.mode === 'velocity' || drag.current.mode === 'select') {
       // velocity editing continues even across cells — pitch/step pinned to origin
+      return;
+    }
+    if (drag.current.mode === 'marquee') {
+      setMarquee((m) => (m ? { ...m, b: { step, note } } : m));
       return;
     }
     apply(step, note);
@@ -128,8 +151,21 @@ export function SeqGrid({
       // a plain click on a filled cell (no vertical drag) erases it
       if (dy < 3) onPattern(removeNote(pattern, d.step, d.note));
     }
+    if (d.mode === 'marquee' && marquee) {
+      // every note inside the dragged rectangle joins the selection
+      const s0 = Math.min(marquee.a.step, marquee.b.step), s1 = Math.max(marquee.a.step, marquee.b.step);
+      const n0 = Math.min(marquee.a.note, marquee.b.note), n1 = Math.max(marquee.a.note, marquee.b.note);
+      const next = new Set<string>();
+      for (let st = s0; st <= s1; st++) {
+        for (const n of notesAt(pattern, st)) {
+          if (n.note >= n0 && n.note <= n1) next.add(selKey(st, n.note));
+        }
+      }
+      onSelectionChange?.(next);
+    }
     drag.current.mode = null;
     setVelEdit(null);
+    setMarquee(null);
   };
 
   const rows = Array.from({ length: rowCount }, (_, i) => topNote - i);
@@ -141,7 +177,7 @@ export function SeqGrid({
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
       if (mode === 'edit' && hasNote(pattern, step, note)) {
-        onSelect?.({ step, note });
+        onSelectionChange?.(new Set([selKey(step, note)]));
         return;
       }
       if (hasNote(pattern, step, note)) onPattern(removeNote(pattern, step, note));
@@ -151,7 +187,7 @@ export function SeqGrid({
 
   return (
     <div className="seq-grid-wrap">
-      <div className="seq-grid" style={{ '--seq-step-w': `${stepWidth}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
+      <div className={`seq-grid${mode === 'edit' ? ' seq-edit' : ''}`} style={{ '--seq-step-w': `${stepWidth}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
         {/* header row: step numbers with beat accents */}
         <div className="seq-row seq-head">
           <span className="seq-rowlabel" />
@@ -185,13 +221,16 @@ export function SeqGrid({
               {steps.map((step) => {
                 const n = notesAt(pattern, step).find((x) => x.note === note);
                 const editing = velEdit && velEdit.step === step && velEdit.note === note;
-                const sel = selected && selected.step === step && selected.note === note;
+                const sel = selected?.has(selKey(step, note)) ?? false;
+                const inMarquee = marquee
+                  && step >= Math.min(marquee.a.step, marquee.b.step) && step <= Math.max(marquee.a.step, marquee.b.step)
+                  && note >= Math.min(marquee.a.note, marquee.b.note) && note <= Math.max(marquee.a.note, marquee.b.note);
                 return (
                   <button
                     key={step}
                     type="button"
                     tabIndex={-1}
-                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${step === entryStep ? ' seq-entrystep' : ''}${editing ? ' seq-editing' : ''}${sel ? ' seq-selected' : ''}`}
+                    className={`seq-cell${n ? ' seq-on' : ''}${step % pattern.stepsPerBeat === 0 ? ' seq-beat' : ''}${step === playStep ? ' seq-playhead' : ''}${step === entryStep ? ' seq-entrystep' : ''}${editing ? ' seq-editing' : ''}${sel ? ' seq-selected' : ''}${inMarquee ? ' seq-marquee' : ''}`}
                     title={n ? `${noteName(note)} step ${step + 1} · vel ${n.velocity} · len ${n.gate}${mode === 'edit' ? ' — click to select, drag vertically for velocity' : ' — drag vertically for velocity, click to erase'}` : `${noteName(note)} step ${step + 1} — click or drag to paint`}
                     onPointerDown={(e) => cellDown(e, step, note)}
                     onPointerEnter={(e) => cellEnter(e, step, note)}

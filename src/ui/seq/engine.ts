@@ -168,8 +168,9 @@ export class SeqEngine {
 
   private emitOn(absStep: number, time: number): void {
     const step = ((absStep % this.pattern.length) + this.pattern.length) % this.pattern.length;
-    const notes = this.pattern.events[step];
     const t = time + this.swingMs(absStep);
+    // listeners run BEFORE this step's notes are read: a song-mode chain swaps the
+    // pattern at bar boundaries inside a listener and the new lane takes effect here
     for (const fn of this.stepListeners) {
       try {
         fn(step, absStep, t);
@@ -177,6 +178,7 @@ export class SeqEngine {
         /* a UI listener must never break playback */
       }
     }
+    const notes = this.pattern.events[step];
     if (!notes?.length) return;
     for (const n of notes) {
       // a still-pending off for this pitch belongs to an earlier, overlapping gate —

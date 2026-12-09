@@ -166,6 +166,19 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
 - Tests: merge/mute/solo/channel stamp/roundtrip/v1 migration — all pass.
 - Verified headless on hardware: lanes A|B|C render, ghosts, mute dim, tempo bound at 120 ⇄arp.
 
+## Done (song mode chain + multi-select, user-requested)
+- Song mode: layers|song toggle; chain = ordered blocks {lane, repeats}; the engine plays one
+  lane's loop per block and swaps at bar boundaries (listener runs BEFORE boundary-step notes
+  are read — the new lane takes effect on the seam itself). Chain loops; the playing block
+  lights up; mute/solo don't apply in song mode (documented in tooltips).
+- Chain strip UI: −/+ repeats, ◀▶ reorder, ✕ remove, +lane append, auto-seeded from lanes on
+  first song-mode toggle. Persisted in song v2 (slots/autosave/export).
+- Multi-select in edit mode: click = single select, shift/ctrl+click toggles membership,
+  drag on empty cells draws a marquee rectangle selecting every note inside; crosshair cursor
+  on empty cells. Edit panel with N>1 offers set-vel / set-len / delete-all; Delete key works.
+- Pure chain helpers (chainStart/chainAdvance) shared between component and tests.
+- Verified headless: chain A×2→B×1 renders, playing block highlights, edit crosshair present.
+
 ## Pending (ordered)
 1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
    pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
@@ -186,7 +199,8 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
 - `e9baf02` sequencer: tempo sync, metronome, duration capture, sustained-note editing
 - `0c3f17a` sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
 - `c05e85f` recorder: functional-updater writes — chord tones no longer overwrite each other
-- (this batch) multi-lane sequencer: A–H lanes, mute/solo, per-lane channel, ghosts, v2 storage
+- `e57d676` multi-lane sequencer: A–H lanes, mute/solo, per-lane channel, ghosts, v2 storage
+- (this batch) song-mode chain + multi-select marquee editing
 - (this log update)
 
 ## Next session (cheap model)
