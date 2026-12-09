@@ -82,6 +82,8 @@ export interface ModernWorkspaceProps {
   onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
   /** CC7 master volume — sent on every sounding channel (combi timbres / global) */
   onMasterVolume?: (value: number) => void;
+  /** any master CC (sustain 64, all-notes-off 123…) — same channel targeting as master volume */
+  onMasterCC?: (cc: number, value: number) => void;
   onCombiArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   perfCC: Record<number, number>;
   arpCtl: Record<string, number>;
@@ -105,11 +107,18 @@ export interface ModernWorkspaceProps {
 }
 
 /** Modular modern editor: synthesis blocks as independently arrangeable modules. */
-/** Big-panel-style master volume knob — CC7 sender. Display starts at full scale and
- *  only transmits once touched (the synth's current CC7 state is not readable). */
-function MasterVolume({ connected, onSend }: { connected: boolean; onSend?: (value: number) => void }): ReactNode {
+/** Big-panel-style master volume knob + performance buttons — CC senders. The knob
+ *  displays full scale with a dash until first touched (the synth's CC7 state is not
+ *  readable). Sustain is a latching CC64 toggle; panic is a momentary all-notes-off. */
+function MasterVolume({ connected, onSend, onSendCC }: {
+  connected: boolean;
+  onSend?: (value: number) => void;
+  onSendCC?: (cc: number, value: number) => void;
+}): ReactNode {
   const [value, setValue] = useState(127);
   const [touched, setTouched] = useState(false);
+  const [sustain, setSustain] = useState(false);
+  const enabled = connected && !!onSend;
   const send = (v: number) => {
     setValue(v);
     if (!touched) setTouched(true);
@@ -122,23 +131,44 @@ function MasterVolume({ connected, onSend }: { connected: boolean; onSend?: (val
           value={value}
           min={0}
           max={127}
-          size={86}
+          size={72}
           label="volume"
           format={(v) => (touched ? String(v) : '—')}
           defaultValue={127}
-          disabled={!connected || !onSend}
+          disabled={!enabled}
           onChange={send}
           title="CC7 master volume — drag vertically (coarse) or horizontally (fine)"
         />
         <span className="mvol-ticks" aria-hidden="true">
           {Array.from({ length: 11 }, (_, i) => (
-            <span key={i} className="mvol-tick" style={{ transform: `rotate(${-135 + i * 27}deg) translateY(-54px)` }} />
+            <span key={i} className="mvol-tick" style={{ transform: `rotate(${-135 + i * 27}deg) translateY(-48px)` }} />
           ))}
         </span>
       </div>
-      <span className="dim mvol-note">
-        {connected ? (touched ? `CC7 → ${value}` : 'full scale until touched') : 'connect the synth'}
-      </span>
+      <div className="mvol-btns">
+        <button
+          type="button"
+          className={`mvol-btn${sustain ? ' mvol-btn-sus-on' : ''}`}
+          disabled={!enabled}
+          aria-pressed={sustain}
+          title="sustain pedal — latching CC64 on every sounding channel (for playing without a pedal)"
+          onClick={() => {
+            const next = !sustain;
+            setSustain(next);
+            onSendCC?.(64, next ? 127 : 0);
+          }}
+        >SUS</button>
+        <button
+          type="button"
+          className="mvol-btn mvol-btn-panic"
+          disabled={!enabled}
+          title="panic — all notes off (CC123) on every sounding channel, for stuck notes"
+          onClick={() => onSendCC?.(123, 0)}
+        >PANIC</button>
+        <span className="dim mvol-note">
+          {connected ? (touched ? `CC7 ${value}` : 'full') : 'offline'}
+        </span>
+      </div>
     </div>
   );
 }
@@ -419,7 +449,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'master', title: 'Master volume', narrow: true,
       info: 'Software master volume — CC7 on every sounding channel: each combi timbre\'s own channel (Off timbres skipped) or the global channel outside combis. The panel\'s physical VOLUME knob is analog and not MIDI-controllable, so this is the performance master. Starts at full and only transmits when touched — the synth\'s current CC7 state is not readable.',
-      render: () => <MasterVolume connected={props.connected} onSend={props.onMasterVolume} />,
+      render: () => <MasterVolume connected={props.connected} onSend={props.onMasterVolume} onSendCC={props.onMasterCC} />,
     },
     {
       id: 'osc1', title: 'Oscillator 1',

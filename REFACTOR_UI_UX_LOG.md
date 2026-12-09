@@ -492,3 +492,22 @@ Verification: npm run build + lint (only known pre-existing diagnostics)
   red-LCD token system already exist and are selectable in Settings.
 
 Verification: npm run build passes.
+
+### Feedback round: M/S visibility, pan center detent + RND, sustain/panic
+
+- M/S buttons looked washed out when active because the muted row dims every
+  td to opacity .45 (opacity compositing cannot be undone per-child). The
+  volume/mute cell is now exempt and the active states are brighter with a
+  glow: M red, S amber.
+- Pan: center detent snaps 61-67 to exact C (64), a center tick line marks
+  the middle of the slider, and an RND toggle button right of the value
+  switches random pan (00) on/off without dragging to the extreme.
+- Master volume module reworked to a horizontal layout (knob left, buttons
+  right) with two performance buttons: SUS — latching CC64 sustain toggle
+  for pedal-free playing — and PANIC — momentary CC123 all-notes-off for
+  stuck notes. Both reuse the master-volume channel targeting (every
+  sounding combi timbre channel, or the global channel outside combis)
+  through a generalized onMasterCC handler.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.

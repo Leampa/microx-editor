@@ -558,7 +558,7 @@ export default function App() {
    * no mode requirements. The panel's physical VOLUME knob is analog and not MIDI-
    * controllable, so this is the software master.
    */
-  const masterVolume = (value: number) => {
+  const masterCC = (cc: number, value: number) => {
     if (!identity) return;
     const v = Math.max(0, Math.min(127, Math.round(value)));
     const chans = new Set<number>();
@@ -572,10 +572,11 @@ export default function App() {
     if (chans.size === 0) chans.add(identity.channel);
     for (const ch of chans) {
       try {
-        link.send(Uint8Array.from([0xb0 | (ch & 0x0f), 0x07, v]));
+        link.send(Uint8Array.from([0xb0 | (ch & 0x0f), cc & 0x7f, v]));
       } catch { /* offline */ }
     }
   };
+  const masterVolume = (value: number) => masterCC(0x07, value);
 
   /**
    * Live combi arpeggiator edit (Combination module ARP panel). Same contract as
@@ -1057,6 +1058,7 @@ export default function App() {
           onCombiModeChange={combiModeChange}
           onCombiTimbreEdit={combiTimbreEdit}
           onMasterVolume={masterVolume}
+          onMasterCC={masterCC}
           onCombiArpEdit={combiArpEdit}
           perfCC={perfCC}
           arpCtl={arpCtl}
