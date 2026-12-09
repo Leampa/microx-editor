@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
@@ -222,15 +222,17 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
    * this millisecond. When ARP LATCH is on the synth keeps using that chord after release,
    * so retain the last non-empty web-note set until ARP/LATCH stops or a new chord arrives.
    */
-  const handleWebNotesChange = (notes: number[]) => {
-    if (notes.length) {
-      setWebNotes(notes);
-      return;
-    }
-    const arpRunningLatch = !!(editor && arpSwitchField && arpLatchField
-      && editor.getField(arpSwitchField) !== 0 && editor.getField(arpLatchField) !== 0);
-    if (!arpRunningLatch) setWebNotes([]);
-  };
+  const handleWebNotesChange = useCallback((notes: number[]) => {
+    setWebNotes((prev) => {
+      const same = prev.length === notes.length && prev.every((v, i) => v === notes[i]);
+      if (notes.length) return same ? prev : notes;
+      const arpRunningLatch = !!(editor && arpSwitchField && arpLatchField
+        && editor.getField(arpSwitchField) !== 0 && editor.getField(arpLatchField) !== 0);
+      // latch retention lives in the updater so the check always reads fresh state —
+      // and identical sets bail out, so an unstable caller can't loop renders
+      return arpRunningLatch || prev.length === 0 ? prev : [];
+    });
+  }, [editor, arpSwitchField, arpLatchField]);
 
   const programEditor = editor?.patch.kind === 'program';
 

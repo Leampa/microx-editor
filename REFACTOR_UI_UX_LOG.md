@@ -207,7 +207,7 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   names; click a name to remove it from the step; lane chips are draggable — drop on a block
   to add it to that step, drop on the 'drop lane' zone to append a new step. Engine merges the
   step's lanes via chainBlockPattern (mute/solo still ignored in song mode). Tests updated.
-- (this batch) song chain → SECTION COLUMNS: each chain step is now a card — editable
+- `39a4369` song chain → SECTION COLUMNS: each chain step is now a card — editable
   name (intro/verse/…), lanes stacked vertically inside (drop to add, click to remove),
   per-step ×N repeats, reorder ✕, and a per-section ▶ CUE button: while playing it jumps
   to that section at the next loop boundary; while stopped it stages it as the start point.
@@ -219,6 +219,13 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   all notes fall outside (lane switch / loaded slot).
   LESSON: headless-Chrome validations MUST stop the transport before killing the browser —
   a leftover play state keeps emitting notes + click to the real synth.
+- (this batch) BUGFIX — engine appeared dead (one click then silence, no notes): root cause
+  was NOT the engine but a React render loop starving the main thread. `handleWebNotesChange`
+  (ModernWorkspace) was a fresh closure each render; ArpTestKeyboard's notes effect depends
+  on it, so it re-fired every render and `setWebNotes` received a NEW array → state change →
+  render → refire → "Maximum update depth exceeded" floods. The churn starved the engine's
+  scheduler. Fix: useCallback + content-dedupe inside the functional updater (identical sets
+  return prev → bail). Diagnosed via CDP console.error wrapper capturing the dispatch stack.
 - (this log update)
 
 ## Next session (cheap model)
