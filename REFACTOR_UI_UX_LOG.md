@@ -290,6 +290,11 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   COMBI PLAY / MULTI so the loaded patch actually sounds — before, the dump sat in
   the combi buffer silently until the user pressed COMBI on the panel ("hace pausa
   y no se mueve"). Other kinds (drumkit/global/arp) keep the old send-only path.
+- (this batch) `edit`/`openPatchInEditor` no longer yanks the synth out of
+  COMBI/MULTI: new `respectForeignMode` opt checks MODE & STATE first and opens the
+  program editor locally (no ensureProgEdit) when the synth is in a non-PROG mode.
+  Used by the connect probe and the librarian `edit` path. `→ synth` on a program
+  keeps pulling to PROG EDIT on purpose (= "make the synth play this").
 - (this log update)
 
 ## Next session (cheap model)
