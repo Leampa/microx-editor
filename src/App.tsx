@@ -6,7 +6,8 @@ import { patchName, patchesEqual, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
-import { attachLiveSync } from './midi/sync';
+import { attachLiveSync, parseParamChange } from './midi/sync';
+import { applyTimbreParam, combiTimbreParamChange, COMBI_TIMBRE_COUNT } from './core/combi';
 import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import TestPanel from './ui/TestPanel';
 import { Mode } from './core/sysex';
@@ -58,6 +59,7 @@ export default function App() {
   const [program, setProgram] = useState<Patch | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
   const [livePatchName, setLivePatchName] = useState<string | null>(null);
+  const [activeCombi, setActiveCombi] = useState<Patch | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<BackupStepProgress[]>([]);
@@ -74,6 +76,7 @@ export default function App() {
   const pendingPcRef = useRef<number | null>(null);
   const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const livePatchModeRef = useRef<number | null>(null);
+  const activeCombiRef = useRef<Patch | null>(null);
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
   const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
   const [connectError, setConnectError] = useState<ConnectError | null>(null);
@@ -204,6 +207,22 @@ export default function App() {
             say('program changed from the panel — re-reading the edit buffer', 'info');
             refreshRef.current?.(pendingPcRef.current ?? undefined);
           }, 700);
+        }
+        // Panel-side combi edits (func 41 in a combi mode): mirror the timbre params we
+        // display into activeCombi. TABLE 5 numbers timbres 0-7 in COMBI PLAY; TABLE 2
+        // numbers them 1-8 in COMBI EDIT. Only subs 00-03 are mapped — same in both.
+        const pc41 = parseParamChange(data);
+        if (pc41 && (pc41.mode === Mode.CombiPlay || pc41.mode === Mode.CombiEdit) && pc41.sub <= 3) {
+          const t = pc41.mode === Mode.CombiEdit ? pc41.id - 1 : pc41.id;
+          const cur = activeCombiRef.current;
+          if (cur && t >= 0 && t < COMBI_TIMBRE_COUNT) {
+            try {
+              const next: Patch = { ...cur, data: cur.data.slice() };
+              applyTimbreParam(next.data, t, pc41.sub, pc41.value);
+              activeCombiRef.current = next;
+              setActiveCombi(next);
+            } catch { /* out-of-range remote value — ignore */ }
+          }
         }
       });
       return true;
@@ -355,12 +374,21 @@ export default function App() {
   };
 
   // What is actually sounding: in COMBI/MULTI the program editor's patch name is stale,
-  // so we mirror the current combination/multi name in the header instead.
+  // so we mirror the current combination/multi name in the header instead. The combi
+  // dump is kept whole in activeCombi — the Combination module renders its timbres.
+  const setLivePatch = (mode: number | null, p: Patch | null) => {
+    livePatchModeRef.current = mode;
+    setLivePatchName(p ? patchName(p) : null);
+    const combi = p?.kind === 'combination' ? p : null;
+    activeCombiRef.current = combi;
+    setActiveCombi(combi);
+  };
+
   const probeLivePatchName = async (mode: number | null) => {
-    if (!identity || mode == null) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    if (!identity || mode == null) { setLivePatch(null, null); return; }
     const kind: 'combination' | 'multi' | null =
       mode === Mode.CombiPlay || mode === Mode.CombiEdit ? 'combination' : mode === Mode.Multi ? 'multi' : null;
-    if (!kind) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    if (!kind) { setLivePatch(null, null); return; }
     try {
       const reply = await requestReply(
         link,
@@ -369,9 +397,7 @@ export default function App() {
         3000,
       );
       const dump = parseDump(reply);
-      const p: Patch = { kind, index: null, data: dump.data };
-      livePatchModeRef.current = mode;
-      setLivePatchName(patchName(p));
+      setLivePatch(mode, { kind, index: null, data: dump.data });
     } catch { /* keep the last name — next PC/poll retries */ }
   };
 
@@ -448,12 +474,14 @@ export default function App() {
         // matching play mode so the loaded combi/multi actually sounds. The program
         // editor stays on the last program (live editing is program-only).
         const target = p.kind === 'combination' ? Mode.CombiPlay : Mode.Multi;
+        // the edit buffer already holds this patch — mirror it immediately so the
+        // Combination module renders even if the mode confirm below fails
+        setLivePatch(null, p);
         say(`TX ${bytes.length} bytes — ${patchName(p)} loaded; switching to ${modeLabel(target)}…`, 'tx');
         void (async () => {
           const r = await ensureMode(link, identity.channel, target, { attempts: 2 });
           if (r.ok) {
-            livePatchModeRef.current = r.mode ?? null;
-            setLivePatchName(patchName(p));
+            setLivePatch(r.mode ?? null, p);
             say(`now playing ${patchName(p)} (${modeLabel(r.mode)})`, 'ok');
           } else {
             say(`loaded, but mode switch failed (${r.error ?? 'no confirm'}) — press ${p.kind === 'combination' ? 'COMBI' : 'MULTI'} on the panel`, 'err');
@@ -470,6 +498,35 @@ export default function App() {
       }
     } catch (e) {
       say(`send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  /**
+   * Live combi timbre edit (Combination module). Always mirrors locally; transmits
+   * func 41 only when the synth is confirmed in a combi mode — never forces a mode.
+   * TABLE 5: COMBI PLAY accepts timbre subs 00-03 with ids 0-7.
+   * TABLE 2: COMBI EDIT numbers timbres 1-8 (unverified on hardware until probed).
+   */
+  const combiTimbreEdit = (timbre: number, sub: number, value: number) => {
+    const cur = activeCombiRef.current;
+    if (!cur) return;
+    let next: Patch;
+    try {
+      next = { ...cur, data: cur.data.slice() };
+      applyTimbreParam(next.data, timbre, sub, value);
+    } catch (e) {
+      say(`combi T${timbre + 1} edit rejected: ${(e as Error).message}`, 'err');
+      return;
+    }
+    activeCombiRef.current = next;
+    setActiveCombi(next);
+    const mode = modeState ? modeFromState(modeState) : null;
+    if (!identity || (mode !== Mode.CombiPlay && mode !== Mode.CombiEdit)) return;
+    try {
+      link.send(combiTimbreParamChange(identity.channel, mode, timbre, sub, value));
+      say(`TX combi T${timbre + 1} param ${sub} = ${value} (${modeLabel(mode)})`, 'tx');
+    } catch (e) {
+      say(`combi edit send failed: ${(e as Error).message}`, 'err');
     }
   };
 
@@ -817,7 +874,7 @@ export default function App() {
           // fetch the live patch name once per entry into a non-PROG mode; further
           // combi changes arrive as PCs and re-fetch through the refresh path
           if (nonProg && livePatchModeRef.current !== mode) void probeLivePatchName(mode);
-          if (!nonProg && livePatchModeRef.current !== null) { livePatchModeRef.current = null; setLivePatchName(null); }
+          if (!nonProg && livePatchModeRef.current !== null) setLivePatch(null, null);
         }
       } catch { /* transient loss — the next tick retries */ }
     };
@@ -890,6 +947,9 @@ export default function App() {
           onSendToSynth={guardedSendToSynth}
           connected={!!identity}
           deviceMode={deviceMode}
+          combi={activeCombi}
+          combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
+          onCombiTimbreEdit={combiTimbreEdit}
           perfCC={perfCC}
           arpCtl={arpCtl}
           notesIn={notesIn}

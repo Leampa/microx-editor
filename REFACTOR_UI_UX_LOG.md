@@ -312,3 +312,33 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
 5. Drag modules, keyboard reorder (focus grip + arrows), hide/show, reset layout; reload persists.
 6. Arp grid live write / restart arp unchanged.
 7. Themes white/black/night, compact density, 1280/1024/768 widths.
+
+## Session 2026-12-09 — Combination mini-editor (branch `feaeture/CombinationAndDetails`)
+
+- `src/core/combi.ts` (new): TABLE-2 timbre codec — `readTimbre`/`combiTimbres` decode the
+  8×28-byte blocks at offset 128 (bank A-E/G/g(d), ch 0-15/16=Gbl, status INT/Off/EXT/EX2,
+  vol, pan RND/L..C..R, transpose, detune int16, portamento, zones, arp assign, bus).
+  `applyTimbreParam` mirrors subs 00-03 onto dump bytes; `combiTimbreParamChange` emits
+  func 41 — **COMBI PLAY ids are timbre 0-7 (TABLE 5), COMBI EDIT ids are 1-8 (TABLE 2,
+  paper-verified only — probe before trusting)**. `bankProgramValue(bank,prog)=bank*128+prog`
+  (0..0x2FF; g(d)=6 is not encodable).
+- `tools/test-combi.ts` (new): verified against the owner's real all-combis capture
+  ("Groovy Monsters" T1=D069/gbl/INT, T6=E020/ch3, T8=Off) — all pass.
+- `App.tsx`: `activeCombi` state — populated everywhere the live-name probe ran before
+  (entry to combi mode, combi PCs, `→ synth` on a combi); cleared on PROG/MULTI return.
+  New `combiTimbreEdit(timbre, sub, value)`: local mirror always, func 41 only when
+  MODE & STATE says combi — no mode forcing. Inbound func 41 in combi modes mirrors
+  panel-side timbre edits (subs 00-03) back into the module.
+- `src/ui/modern/CombiModule.tsx` + module `combi` (wide, after Program): 8-row timbre
+  table — program select resolved against the loaded backup (fallback `D069`-style ref),
+  ch, status, vol, pan editable when `combiLive`; transpose/key/vel zones read-only;
+  `prg` opens the timbre's program in the editor (respectForeignMode keeps combi mode).
+- `StepSequencer`: new `drumKitForLane` prop — per-lane kit resolution takes precedence
+  over the editor-program kit (null = no kit, `dr` disabled). ModernWorkspace resolves
+  lane.ch → timbre on that channel (16=Gbl follows global) → its program (banks A-E
+  only, via backup) → OSC MODE=Drums → DRUM_KITS[HI SAMPLE NO.]. Setting a lane's
+  channel onto a drum timbre auto-flags `dr`.
+- Verify: `npm run build` PASS; `npm run lint` unchanged (only the known tools/hw error);
+  `npx tsx tools/test-combi.ts` + `tools/test-seq.ts` pass.
+- NOT verified on hardware yet: func-41 acceptance of n,00-03 in COMBI PLAY, COMBI EDIT
+  timbre numbering, and whether panel-side combi edits actually emit func 41.

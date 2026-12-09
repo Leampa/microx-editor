@@ -249,3 +249,20 @@
 .lib-fav:focus-visible { outline: 2px solid var(--mx-focus-ring, var(--accent)); outline-offset: 1px; }
 .lib-favnote { font-size: 10px; margin-top: 8px; }
 .lib-favtab { letter-spacing: 0.02em; }
+
+/* combination module — one row per timbre */
+.combi-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.combi-name { letter-spacing: .08em; text-transform: uppercase; }
+.combi-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.combi-table th { text-align: left; color: var(--dim); font-weight: 600; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; padding: 2px 6px 4px 2px; }
+.combi-table td { padding: 3px 6px 3px 2px; border-top: 1px solid color-mix(in srgb, var(--dim) 22%, transparent); }
+.combi-table tr.combi-off td { opacity: .45; }
+.combi-tno { font-weight: 800; color: var(--dim); }
+.combi-prog select { max-width: 240px; width: 100%; }
+.combi-progname { white-space: nowrap; }
+.combi-ref { color: var(--dim); font-weight: 700; }
+.combi-slider { display: inline-flex; align-items: center; gap: 6px; }
+.combi-slider input[type="range"] { width: 72px; }
+.combi-val { min-width: 34px; font-variant-numeric: tabular-nums; }
+.combi-openprog { font-size: 10px; padding: 1px 7px; }
+.combi-foot { margin-top: 8px; font-size: 10px; }

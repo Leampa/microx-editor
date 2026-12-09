@@ -14,6 +14,9 @@ import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
 import { JoystickPad } from './JoystickPad';
 import { StepSequencer } from '../seq/StepSequencer';
+import CombiModule from './CombiModule';
+import { combiTimbres, timbreEffectiveChannel } from '../../core/combi';
+import { getRaw } from '../../core/fields';
 import { drumKitName, drumKitRows } from '../../core/drumkits';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
@@ -27,6 +30,7 @@ export const MODERN_LAYOUT_KEY = 'modern-v2';
 /** static module list (id/title/width) — used by Settings → Workspace for the layout map */
 export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow?: boolean; defaultHidden?: boolean }[] = [
   { id: 'program', title: 'Program', wide: true },
+  { id: 'combi', title: 'Combination', wide: true },
   { id: 'joystick', title: 'Joystick / XY', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
   { id: 'osc2', title: 'Oscillator 2' },
@@ -64,6 +68,11 @@ export interface ModernWorkspaceProps {
   onSendToSynth: (p: Patch) => void;
   connected: boolean;
   deviceMode?: string;
+  /** live combination edit buffer mirror (null unless the synth is in a combi mode) */
+  combi?: Patch | null;
+  /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
+  combiLive?: boolean;
+  onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
   perfCC: Record<number, number>;
   arpCtl: Record<string, number>;
   notesIn: Record<number, { velocity: number; channel: number; at: number }>;
@@ -195,6 +204,28 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const seqDrumKit = drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
     ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
     : null;
+
+  // Per-lane drum maps in COMBI mode: lane channel → timbre → its program →
+  // drum program detection (OSC MODE = Drums → kit # in HI SAMPLE NO.). The kit
+  // comes from the loaded backup/library; unresolved timbres (GM banks, missing
+  // backup) return null and the lane keeps the program-editor kit as fallback.
+  const combiTimbs = useMemo(() => (props.combi ? combiTimbres(props.combi.data) : null), [props.combi]);
+  const libraryPrograms = useMemo(() => library?.patches.filter((p) => p.kind === 'program' && p.index != null) ?? [], [library]);
+  const drumKitForLane = useCallback((lane: { ch?: number }) => {
+    if (!combiTimbs) return seqDrumKit;
+    const globalCh = props.seqChannel ?? 0;
+    const laneCh = lane.ch ?? globalCh;
+    for (const t of combiTimbs) {
+      if (t.status === 1 || timbreEffectiveChannel(t, globalCh) !== laneCh) continue;
+      if (t.programBank > 4) continue; // G/g(d) programs aren't in the backup
+      const prog = libraryPrograms.find((p) => p.index === t.programBank * 128 + t.programNo);
+      if (!prog || !oscModeField || !hiSampleField) continue;
+      if (getRaw(prog.data, oscModeField) !== 2) continue;
+      const kit = getRaw(prog.data, hiSampleField);
+      if (kit >= 0 && kit < 40) return { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) };
+    }
+    return null;
+  }, [combiTimbs, libraryPrograms, props.seqChannel, seqDrumKit, oscModeField, hiSampleField]);
   const programArpUserIndex = programArpNo == null ? null : arpUserIndexFromProgramValue(programArpNo);
 
   useEffect(() => {
@@ -299,6 +330,20 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           )}
           {editor ? <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} /> : <EmptyEditor />}
         </div>
+      ),
+    },
+    {
+      id: 'combi', title: 'Combination', wide: true,
+      subtitle: props.combi ? String.fromCharCode(...props.combi.data.slice(0, 16)).trimEnd() : 'no combi on synth',
+      info: 'The combination currently sounding on the synth, one row per timbre. Program, pan, volume and status edit live via PARAMETER CHANGE (TABLE 5, verified in COMBI PLAY); channel, zones and the rest are read-only until COMBI EDIT coverage is probed. The "prg" button opens a timbre\'s program in the program editor without leaving combi mode.',
+      render: () => (
+        <CombiModule
+          combi={props.combi ?? null}
+          library={library}
+          live={!!props.combiLive}
+          onTimbreEdit={props.onCombiTimbreEdit}
+          onOpenProgram={props.onOpenInEditor}
+        />
       ),
     },
     {
@@ -489,6 +534,7 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
           noteOffEvents={props.noteOffEvents}
           channel={props.seqChannel ?? 0}
           drumKit={seqDrumKit}
+          drumKitForLane={drumKitForLane}
           initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           tempoValue={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           onTempoChange={editor && arpTempoField ? (bpm) => {
