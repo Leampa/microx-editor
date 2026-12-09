@@ -359,6 +359,11 @@ console.log('recorder durations');
   const r2 = parseSong(serializeSong(rests));
   check('section name survives serialization', r2?.chain?.[0]?.name === 'intro');
   check('rest section survives normalization', r2?.chain?.[1]?.lanes.length === 0 && r2.chain[1]!.repeats === 2);
+
+  // lane drum-map flag persists through serialize/normalize
+  const dm: SeqSong = { length: 8, stepsPerBeat: 4, lanes: [{ name: 'A', drums: true, events: {} }] };
+  const dm2 = parseSong(serializeSong(dm));
+  check('lane drums flag survives serialization', dm2?.lanes[0]?.drums === true);
 }
 
 // ---- song-mode chain positions ---------------------------------------------------------------
