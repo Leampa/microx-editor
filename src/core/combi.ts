@@ -31,6 +31,16 @@ export const TB = {
 /** TABLE-5/2 sub ids shared by both combi modes for the editable timbre params. */
 export const CombiTimbreSub = { bankProgram: 0, pan: 1, volume: 2, status: 3 } as const;
 
+/**
+ * TABLE-2 timbre sub ids beyond the play set — accepted in COMBI EDIT only
+ * (timbre ids 1-8). Channel, transpose, zones, arp assign, sends, etc.
+ */
+export const CombiTimbreEditSub = {
+  channel: 0x04, portamento: 0x09, transpose: 0x0a, detune: 0x0b, bendRange: 0x0c, delayStart: 0x0d,
+  keyTop: 0x1f, keyBottom: 0x22, velTop: 0x23, velBottom: 0x26,
+  arpAssign: 0x27, busSelect: 0x28, send1: 0x29, send2: 0x2a, drumkitIfx: 0x2b,
+} as const;
+
 export interface CombiTimbre {
   /** 0-based timbre index (display = T1..T8) */
   index: number;
@@ -159,6 +169,49 @@ export function applyTimbreParam(data: Uint8Array, timbre: number, sub: number, 
       data[off + TB.chanStat] = (data[off + TB.chanStat]! & 0x1f) | (value << 5);
       break;
     default: throw new RangeError(`timbre sub ${sub} is not handled (only 00-03)`);
+  }
+}
+
+/**
+ * Apply one TABLE-2 timbre edit parameter (subs 04+) to dump bytes.
+ * COMBI EDIT numbering — mirrors outbound func 41 and inbound echoes.
+ */
+export function applyTimbreEditParam(data: Uint8Array, timbre: number, sub: number, value: number): void {
+  const off = timbreOffset(data, timbre);
+  const E = CombiTimbreEditSub;
+  switch (sub) {
+    case E.channel:
+      if (value < 0 || value > 0x10) throw new RangeError(`channel ${value} outside 0..16`);
+      data[off + TB.chanStat] = (data[off + TB.chanStat]! & 0xe0) | value;
+      return;
+    case E.portamento: put(data, off, TB.portamento, value, 0, 0xff, 'portamento'); return;
+    case E.transpose:
+      if (value < -24 || value > 24) throw new RangeError(`transpose ${value} outside -24..24`);
+      data[off + TB.transpose] = value & 0xff;
+      return;
+    case E.detune:
+      if (value < -1200 || value > 1200) throw new RangeError(`detune ${value} outside -1200..1200`);
+      data[off + TB.detuneMsb] = (value >> 8) & 0xff;
+      data[off + TB.detuneLsb] = value & 0xff;
+      return;
+    case E.bendRange: put(data, off, TB.bendRange, value, 0, 0xff, 'bend range'); return;
+    case E.delayStart: put(data, off, TB.delay, value, 0, 0xff, 'delay start'); return;
+    case E.keyTop: put(data, off, TB.keyTop, value, 0, 127, 'key zone top'); return;
+    case E.keyBottom: put(data, off, TB.keyBottom, value, 0, 127, 'key zone bottom'); return;
+    case E.velTop: put(data, off, TB.velTop, value, 0, 127, 'vel zone top'); return;
+    case E.velBottom: put(data, off, TB.velBottom, value, 0, 127, 'vel zone bottom'); return;
+    case E.arpAssign:
+      if (value < 0 || value > 2) throw new RangeError(`arp assign ${value} outside 0..2`);
+      data[off + TB.osc] = (data[off + TB.osc]! & ~0x30) | (value << 4);
+      return;
+    case E.busSelect: put(data, off, TB.bus, value, 0, 0x0f, 'bus select'); return;
+    case E.send1: put(data, off, TB.send1, value, 0, 127, 'send 1'); return;
+    case E.send2: put(data, off, TB.send2, value, 0, 127, 'send 2'); return;
+    case E.drumkitIfx:
+      if (value < 0 || value > 7) throw new RangeError(`drumkit IFX ${value} outside 0..7`);
+      data[off + TB.drumkitIfx] = (data[off + TB.drumkitIfx]! & 0xf8) | value;
+      return;
+    default: throw new RangeError(`timbre edit sub ${sub} is not handled`);
   }
 }
 

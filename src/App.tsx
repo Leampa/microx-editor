@@ -8,11 +8,11 @@ import { runBackup, type BackupStepProgress, type BackupResult } from './midi/se
 import { PatchEditor } from './core/editor';
 import { attachLiveSync, parseParamChange } from './midi/sync';
 import {
-  applyCombiArpParam, applyTimbreParam, combiArpGroupFromId, combiArpParamChange,
-  combiTimbreParamChange, COMBI_PLAY_UNIT_SUBS, COMBI_TIMBRE_COUNT, type CombiArpGroup,
+  applyCombiArpParam, applyTimbreEditParam, applyTimbreParam, combiArpGroupFromId,
+  combiArpParamChange, combiTimbreParamChange, COMBI_PLAY_UNIT_SUBS, COMBI_TIMBRE_COUNT,
+  type CombiArpGroup,
 } from './core/combi';
 import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
-import TestPanel from './ui/TestPanel';
 import { Mode } from './core/sysex';
 import ModernWorkspace from './ui/modern/ModernWorkspace';
 import { ClassicMode } from './ui/classic';
@@ -218,10 +218,12 @@ export default function App() {
         if (pc41 && (pc41.mode === Mode.CombiPlay || pc41.mode === Mode.CombiEdit)) {
           const t = pc41.mode === Mode.CombiEdit ? pc41.id - 1 : pc41.id;
           const cur = activeCombiRef.current;
-          if (cur && pc41.sub <= 3 && t >= 0 && t < COMBI_TIMBRE_COUNT) {
+          if (cur && t >= 0 && t < COMBI_TIMBRE_COUNT) {
             try {
               const next: Patch = { ...cur, data: cur.data.slice() };
-              applyTimbreParam(next.data, t, pc41.sub, pc41.value);
+              // subs 00-03 are the shared play set; 04+ are COMBI EDIT params (TABLE 2)
+              if (pc41.sub <= 3) applyTimbreParam(next.data, t, pc41.sub, pc41.value);
+              else applyTimbreEditParam(next.data, t, pc41.sub, pc41.value);
               activeCombiRef.current = next;
               setActiveCombi(next);
             } catch { /* out-of-range remote value — ignore */ }
@@ -527,7 +529,8 @@ export default function App() {
     let next: Patch;
     try {
       next = { ...cur, data: cur.data.slice() };
-      applyTimbreParam(next.data, timbre, sub, value);
+      if (sub <= 3) applyTimbreParam(next.data, timbre, sub, value);
+      else applyTimbreEditParam(next.data, timbre, sub, value);
     } catch (e) {
       say(`combi T${timbre + 1} edit rejected: ${(e as Error).message}`, 'err');
       return;
@@ -536,6 +539,10 @@ export default function App() {
     setActiveCombi(next);
     const mode = modeState ? modeFromState(modeState) : null;
     if (!identity || (mode !== Mode.CombiPlay && mode !== Mode.CombiEdit)) return;
+    if (mode === Mode.CombiPlay && sub > 3) {
+      say(`combi T${timbre + 1} sub ${sub} needs COMBI EDIT — not transmitted in COMBI PLAY`, 'info');
+      return;
+    }
     try {
       link.send(combiTimbreParamChange(identity.channel, mode, timbre, sub, value));
       say(`TX combi T${timbre + 1} param ${sub} = ${value} (${modeLabel(mode)})`, 'tx');
@@ -995,6 +1002,7 @@ export default function App() {
           deviceMode={deviceMode}
           combi={activeCombi}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
+          combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
           onCombiTimbreEdit={combiTimbreEdit}
           onCombiArpEdit={combiArpEdit}
           perfCC={perfCC}
@@ -1019,13 +1027,6 @@ export default function App() {
         editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
       )}
 
-      {editor && (
-        <details className="diagnostics">
-          <summary>live validation / diagnostic test panel</summary>
-          <TestPanel editor={editor} />
-        </details>
-      )}
-
       {steps.length > 0 && (
         <section className="sys-modulecard bottomcard">
           <h3>Backup</h3>
@@ -1039,12 +1040,6 @@ export default function App() {
           {backup && <button type="button" onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
         </section>
       )}
-
-      <details className="sys-modulecard bottomcard log log-details">
-        <summary>Log ({log.length})</summary>
-        {log.length === 0 && <p className="dim">nothing yet</p>}
-        {log.map((e, i) => <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>)}
-      </details>
 
       <SettingsModal
         open={settingsOpen}
@@ -1069,6 +1064,7 @@ export default function App() {
           onEditProgram: guardedOpenEditor,
           canRefresh: !!editor,
           onRefresh: guardedRefresh,
+          log,
         }}
         backup={{
           identified: !!identity,

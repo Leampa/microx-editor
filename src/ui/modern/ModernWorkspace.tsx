@@ -72,6 +72,8 @@ export interface ModernWorkspaceProps {
   combi?: Patch | null;
   /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
   combiLive?: boolean;
+  /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
+  combiEditLive?: boolean;
   onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
   onCombiArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   perfCC: Record<number, number>;
@@ -349,12 +351,13 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'combi', title: 'Combination', wide: true,
       subtitle: props.combi ? String.fromCharCode(...props.combi.data.slice(0, 16)).trimEnd() : 'no combi on synth',
-      info: 'The combination currently sounding on the synth, one row per timbre. Program, pan, volume and status edit live via PARAMETER CHANGE (TABLE 5, verified in COMBI PLAY); channel, zones and arp assign are read-only until COMBI EDIT coverage is probed. The "prg" button opens a timbre\'s program in the program editor without leaving combi mode. The ARP panel drives the combi\'s two arpeggiators live (tempo, run, pattern, resolution, octave, sort/latch/keysync/kbd); "grid" opens the selected user pattern in the Arpeggiator module.',
+      info: 'The combination currently sounding on the synth, one row per timbre. Program, pan, volume and status edit live via PARAMETER CHANGE in both combi modes (TABLE 5, verified in COMBI PLAY); channel, zones, transpose and arp assign unlock in COMBI EDIT (TABLE 2 subs, ids 1-8 — not yet verified on hardware). The "prg" button opens a timbre\'s program in the program editor without leaving combi mode. The ARP panel drives the combi\'s two arpeggiators live (tempo, run, pattern, resolution, octave, sort/latch/keysync/kbd); "grid" opens the selected user pattern in the Arpeggiator module.',
       render: () => (
         <CombiModule
           combi={props.combi ?? null}
           library={library}
           live={!!props.combiLive}
+          editLive={!!props.combiEditLive}
           onTimbreEdit={props.onCombiTimbreEdit}
           onArpEdit={props.onCombiArpEdit}
           onOpenProgram={props.onOpenInEditor}

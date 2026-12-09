@@ -400,3 +400,20 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
   follow-program-arp, selects the user pattern).
 - Hardware pending: whether the unit accepts 08-0A func-41 in COMBI PLAY for
   all whitelisted subs; NAC behavior on pattern values > 0xDC (U215).
+
+## Session 2026-12-09 (combi edit params + housekeeping)
+
+- COMBI EDIT timbre params enabled: applyTimbreEditParam() covers TABLE 2 subs
+  04+ — channel (n,04), transpose (n,0A), detune (n,0B), zones (n,1F/22/23/26),
+  arp assign (n,27), portamento, bend range, sends, bus, drumkit IFX. CombiModule
+  makes ch/arp/trnsp/key zone/vel zone editable only when the synth is in
+  COMBI EDIT (combiEditLive); in COMBI PLAY they stay read-only and outbound
+  sub>3 writes are dropped with a notice. Inbound func-41 mirror now dispatches
+  subs<=3 to the play writer and 04+ to the edit writer. Hardware-verify
+  pending (ids 1-8, NAC behavior).
+- ARP panel per user feedback: common knobs reordered gate/vel/len/tempo to
+  match the panel's realtime-controls strip (tempo last); unit cards compacted
+  (res+oct+flags on one row).
+- Housekeeping: removed the "live validation / diagnostic test panel" details
+  block; the session log moved out of the main view into Settings →
+  Device/MIDI ("Activity log" subhead, scrollable).
