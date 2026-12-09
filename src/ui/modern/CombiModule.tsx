@@ -183,7 +183,7 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
                     </select>
                   ) : TIMBRE_STATUS[t.status] ?? t.status}
                 </td>
-                <td className="combi-num">
+                <td className="combi-num combi-voltd">
                   <span className="combi-volcell">
                     {editable ? (
                       <span className="combi-slider">
@@ -213,9 +213,24 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
                 </td>
                 <td className="combi-num">
                   {editable ? (
-                    <span className="combi-slider">
-                      <input type="range" min={0} max={127} value={t.pan} onChange={(e) => onTimbreEdit!(i, CombiTimbreSub.pan, Number(e.target.value))} />
+                    <span className="combi-slider combi-panslider">
+                      <input
+                        type="range" min={0} max={127} value={t.pan}
+                        onChange={(e) => {
+                          let v = Number(e.target.value);
+                          // center detent — the exact C (64) is hard to hit on a 128-step slider
+                          if (v >= 61 && v <= 67) v = 64;
+                          onTimbreEdit!(i, CombiTimbreSub.pan, v);
+                        }}
+                      />
                       <span className="combi-val">{panLabel(t.pan)}</span>
+                      <button
+                        type="button"
+                        className={`combi-rndbtn${t.pan === 0 ? ' combi-rndbtn-on' : ''}`}
+                        title="random pan — per-note random stereo placement (pan value 00)"
+                        aria-pressed={t.pan === 0}
+                        onClick={() => onTimbreEdit!(i, CombiTimbreSub.pan, t.pan === 0 ? 64 : 0)}
+                      >RND</button>
                     </span>
                   ) : panLabel(t.pan)}
                 </td>
