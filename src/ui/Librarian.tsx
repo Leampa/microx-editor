@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { slotLabelOf, type Library } from '../core/library';
 import { patchName, type Patch } from '../core/model';
+import { readFavorites, toggleFavorite, type FavoriteEntry } from './shell/profile';
 
 interface Props {
   library: Library | null;
@@ -16,15 +17,105 @@ interface Props {
 
 const KIND_ORDER = ['program', 'combination', 'multi', 'drumkit', 'arpPattern', 'extControl', 'global'];
 
+interface CategoryInfo { full: string; short: string }
+
+/*
+ * Factory category order, validated against captures/microx-backup-web.syx:
+ * global bytes 328..583 decode to these 16 program names, and program A000
+ * "Kombat" has byte 110 = 12 (MotionSynth). The video's picker grid is not
+ * row-major: its columns are 0-3 / 4-7 / 8-11 / 12-15, which is why Moti is
+ * the 4th cell while category 12 is MotionSynth.
+ */
+const PROGRAM_CATEGORIES: CategoryInfo[] = [
+  { full: 'Keyboard', short: 'Keyb' },
+  { full: 'Organ', short: 'Orga' },
+  { full: 'Bell/Mallet', short: 'Bell/' },
+  { full: 'Strings', short: 'Strin' },
+  { full: 'Vocal/Airy', short: 'Voca' },
+  { full: 'Brass', short: 'Bras' },
+  { full: 'Woodwind/Reed', short: 'Wood' },
+  { full: 'Guitar/Plucked', short: 'Guita' },
+  { full: 'Bass', short: 'Bass' },
+  { full: 'SlowSynth', short: 'Slow' },
+  { full: 'FastSynth', short: 'Fast' },
+  { full: 'LeadSynth', short: 'Lead' },
+  { full: 'MotionSynth', short: 'Moti' },
+  { full: 'SE', short: 'SE' },
+  { full: 'Hit/Arpg', short: 'Hit/A' },
+  { full: 'Drums', short: 'Drum' },
+];
+
+/* Combination names are likewise stored in global bytes 584..839; byte 118 low nibble. */
+const COMBINATION_CATEGORIES: CategoryInfo[] = [
+  { full: 'Keyboard', short: 'Keyb' },
+  { full: 'Organ', short: 'Orga' },
+  { full: 'Bell/Mallet/Perc', short: 'Bell' },
+  { full: 'Strings', short: 'Strin' },
+  { full: 'BrassReed', short: 'Brass' },
+  { full: 'Orchestral', short: 'Orch' },
+  { full: 'World', short: 'World' },
+  { full: 'Guitar/Plucked', short: 'Guita' },
+  { full: 'Pads', short: 'Pads' },
+  { full: 'Motion Synth', short: 'Moti' },
+  { full: 'Synth', short: 'Synth' },
+  { full: 'LeadSplits', short: 'Lead' },
+  { full: 'BassSplits', short: 'Bass' },
+  { full: 'Complex & SE', short: 'Cplx' },
+  { full: 'User', short: 'User' },
+  { full: 'Ds/Hits', short: 'Hits' },
+];
+
+function categoryIndex(p: Patch): number | null {
+  if (p.kind === 'program') return (p.data[110] ?? 0) & 0x0f;
+  if (p.kind === 'combination') return (p.data[118] ?? 0) & 0x0f;
+  return null;
+}
+
+/** Read user/category names embedded in a backup's global dump when present. */
+function backupCategoryNames(library: Library | null, kind: 'program' | 'combination'): string[] | null {
+  const global = library?.patches.find((p) => p.kind === 'global');
+  if (!global) return null;
+  const offset = kind === 'program' ? 328 : 584;
+  if (global.data.length < offset + 16 * 16) return null;
+  const names = Array.from({ length: 16 }, (_, i) =>
+    String.fromCharCode(...global.data.slice(offset + i * 16, offset + (i + 1) * 16))
+      .replace(/[^\x20-\x7e]/g, ' ')
+      .trimEnd(),
+  );
+  return names.some((n) => n.length > 0) ? names : null;
+}
+
 export default function Librarian({ library, loading, error, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [favorites, setFavorites] = useState<FavoriteEntry[]>(() => readFavorites());
+  const favKeys = useMemo(() => new Set(favorites.map((f) => f.key)), [favorites]);
+  const favKeyOf = (p: Patch) => `${p.kind}:${slotLabelOf(p)}`;
+  const onToggleFav = (p: Patch) => setFavorites(toggleFavorite({ key: favKeyOf(p), name: patchName(p) }));
+
+  const categories = useMemo(() => {
+    if (kind !== 'program' && kind !== 'combination') return [];
+    const defaults = kind === 'program' ? PROGRAM_CATEGORIES : COMBINATION_CATEGORIES;
+    const backupNames = backupCategoryNames(library, kind);
+    return defaults.map((cat, i) => ({ ...cat, full: backupNames?.[i] || cat.full }));
+  }, [library, kind]);
 
   const shown = useMemo(() => {
     if (!library) return [];
     const q = query.trim().toLowerCase();
-    return library.patches.filter((p) => p.kind === kind && (!q || patchName(p).toLowerCase().includes(q)));
-  }, [library, kind, query]);
+    return library.patches.filter((p) => {
+      if (kind === 'favorites') {
+        if (!favKeys.has(favKeyOf(p))) return false;
+      } else if (p.kind !== kind) return false;
+      const ci = categoryIndex(p);
+      if (categoryFilter !== 'all' && ci !== Number(categoryFilter)) return false;
+      if (!q) return true;
+      const cat = ci == null ? undefined : categories[ci];
+      const haystack = `${patchName(p)} ${cat?.full ?? ''} ${cat?.short ?? ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [library, kind, query, categoryFilter, categories, favKeys]);
 
   if (!library) {
     return (
@@ -40,29 +131,58 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
     <div className="librarian">
       <nav className="minitabs">
         {KIND_ORDER.filter((k) => library.counts[k]).map((k) => (
-          <button type="button" key={k} className={k === kind ? 'active' : ''} onClick={() => setKind(k)}>
+          <button type="button" key={k} className={k === kind ? 'active' : ''} onClick={() => { setKind(k); setCategoryFilter('all'); }}>
             {k} <span className="dim">{library.counts[k]}</span>
           </button>
         ))}
+        <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
+          favorites <span className="dim">{favorites.length}</span>
+        </button>
       </nav>
       <div className="lib-toolbar">
-        <input placeholder="search by name…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="dim fileload">load .syx<input type="file" accept=".syx,.mid,.sysex" onChange={(e) => e.target.files?.[0] && onLoadFile(e.target.files[0])} /></label>
       </div>
+      {(kind === 'program' || kind === 'combination') && (
+        <div className="lib-categorybar">
+          <label>
+            category
+            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <option value="all">All categories</option>
+              {categories.map((cat, i) => <option key={i} value={String(i)}>{i}: {cat.full}</option>)}
+            </select>
+          </label>
+          {categoryFilter !== 'all' && <span className="dim lib-catcount">{shown.length} match{shown.length === 1 ? '' : 'es'}</span>}
+        </div>
+      )}
       <div className="patchlist">
-        {shown.slice(0, 400).map((p, i) => (
-          <div className="patchrow" key={`${p.kind}-${p.index}-${i}`}>
-            <span className="dim slot">{slotLabelOf(p)}</span>
-            <span className="name">{patchName(p)}</span>
-            {p.kind === 'arpPattern' && onOpenArp
-              ? <button type="button" onClick={() => onOpenArp(p)}>arp grid</button>
-              : ['program', 'combination', 'multi'].includes(p.kind) && <button type="button" onClick={() => onOpenInEditor(p)}>edit</button>}
-            {connected && onSendToSynth && ['program', 'combination', 'multi'].includes(p.kind) && (
-              <button type="button" title="Load into the synth's edit buffer and open that exact patch in the editor (RAM only — nothing is written to flash)" onClick={() => onSendToSynth(p)}>→ synth</button>
-            )}
-          </div>
-        ))}
+        {shown.slice(0, 400).map((p, i) => {
+          const ci = categoryIndex(p);
+          const cat = ci == null ? undefined : categories[ci];
+          return (
+            <div className="patchrow" key={`${p.kind}-${p.index}-${i}`}>
+              <button
+                type="button"
+                className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
+                aria-pressed={favKeys.has(favKeyOf(p))}
+                title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
+                onClick={() => onToggleFav(p)}
+              />
+              <span className="name">{patchName(p)}</span>
+              <span className={`cat${cat ? '' : ' empty'}`} title={cat ? `${ci}: ${cat.full}` : undefined}>{cat?.short ?? ''}</span>
+              {p.kind === 'arpPattern' && onOpenArp
+                ? <button type="button" onClick={() => onOpenArp(p)}>arp grid</button>
+                : ['program', 'combination', 'multi'].includes(p.kind) && <button type="button" onClick={() => onOpenInEditor(p)}>edit</button>}
+              {connected && onSendToSynth && ['program', 'combination', 'multi'].includes(p.kind) && (
+                <button type="button" title="Load into the synth's edit buffer and open that exact patch in the editor (RAM only — nothing is written to flash)" onClick={() => onSendToSynth(p)}>→ synth</button>
+              )}
+            </div>
+          );
+        })}
         {shown.length > 400 && <p className="dim">…and {shown.length - 400} more — refine the search</p>}
+        {kind === 'favorites' && (
+          <p className="dim lib-favnote">favorites live in this browser's storage — clearing site data erases them. Export a profile file from Settings → Backup/SysEx to keep or share them.</p>
+        )}
       </div>
     </div>
   );

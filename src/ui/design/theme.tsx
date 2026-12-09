@@ -8,6 +8,8 @@
  * - Module-level store + `useSyncExternalStore`, so no provider is required;
  *   any component can `useTheme()`.
  */
+import './tokens.css';
+import './design.css';
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 

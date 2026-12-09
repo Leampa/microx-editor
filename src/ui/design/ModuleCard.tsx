@@ -22,7 +22,7 @@ export interface ModuleCardProps {
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
   /** spread onto the grip handle by the parent grid to make it draggable */
-  dragHandleProps?: HTMLAttributes<HTMLSpanElement>;
+  dragHandleProps?: HTMLAttributes<HTMLButtonElement>;
   dragging?: boolean;
   children?: ReactNode;
   className?: string;
@@ -61,7 +61,7 @@ export function ModuleCard({
     >
       <header className="mx-card-head">
         {dragHandleProps && (
-          <span className="mx-card-grip" title="Drag to reorder" aria-label="Drag to reorder" {...dragHandleProps}>
+          <button type="button" className="mx-card-grip" title="Drag to reorder — arrow keys move the module when focused" aria-label={`Reorder ${typeof title === 'string' ? title : 'module'}`} {...dragHandleProps}>
             <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
               {[0, 1, 2].map((row) =>
                 [0, 1].map((col) => (
@@ -69,7 +69,7 @@ export function ModuleCard({
                 )),
               )}
             </svg>
-          </span>
+          </button>
         )}
         {collapsible && (
           <button
