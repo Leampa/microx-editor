@@ -292,6 +292,11 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
             <InfoButton>Edits are transmitted as RAM edit-buffer parameter changes. Nothing is written to flash. Undo/redo also retransmits the affected parameter. Export/import use the single current-program dump format (fn 0x40); ⇪ synth RAM loads that data into the synth's volatile edit buffer, never flash.</InfoButton>
           </div>
           {patchIoError && <p className="err patch-io-error">{patchIoError}</p>}
+          {props.deviceMode && !props.deviceMode.startsWith('PROG') && (
+            <p className="dim program-foreign">
+              program edit buffer — <b>not audible while in {props.deviceMode}</b>: the {props.deviceMode.includes('COMBI') ? 'combination plays its timbres’ stored programs' : 'multi plays its parts’ stored programs'}, not this buffer. Edits here apply when the synth is back in PROG.
+            </p>
+          )}
           {editor ? <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} /> : <EmptyEditor />}
         </div>
       ),
