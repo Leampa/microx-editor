@@ -427,3 +427,17 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
   (ensureMode retry loop), then re-reads the combi so the module reflects the
   edit buffer with TABLE 2 func-41 addressing (ids 1-8). User-initiated only —
   nothing automatic, respecting the golden rule.
+
+### Width-adjustable module spans (user feedback: librarian next to arp)
+
+- ModuleGrid layout store gains per-module column span overrides (1 = one
+  column, 2 = two columns, 3 = full row), persisted with order/hidden in the
+  same localStorage payload; `setModuleSpan` clears the override when cycling
+  back to the module def default so future def changes still win.
+- Settings → Workspace layout map: the static "wide" badge is now a width
+  button cycling 1 col → 2 col → full per tile; tiles render span-accurate.
+- New `.mx-grid-cell-span2` (collapses to full row under 900px) in design.css
+  and `.set-layout-span2` in shell.css.
+
+Verification: npm run build + lint (only the known pre-existing diagnostics)
++ test-combi + test-seq pass.
