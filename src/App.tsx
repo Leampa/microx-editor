@@ -283,7 +283,7 @@ export default function App() {
 
 
 
-  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity): Promise<boolean> => {
+  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean }): Promise<boolean> => {
     // the workspace is the program editor — combis/multis would render as garbage fields
     if (p.kind !== 'program') {
       say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
@@ -296,6 +296,21 @@ export default function App() {
     const ed = new PatchEditor(p);
     let live = false;
     if (id) {
+      // Respect the user's mode: inspecting a program (librarian edit / connect probe)
+      // must not yank the synth out of COMBI/MULTI into PROG EDIT.
+      let skipLive = false;
+      if (opts?.respectForeignMode) {
+        try {
+          const st = await requestReply(link, req.modeState(id.channel), (m) => modeFromState(m) !== null, 800);
+          const mode = modeFromState(st);
+          if (mode != null) setModeState(st);
+          if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
+            skipLive = true;
+            say(`synth is in ${modeLabel(mode)} — editor opened locally; press PROG on the panel for live sync`, 'info');
+          }
+        } catch { /* can't tell — try live sync anyway */ }
+      }
+      if (!skipLive) {
       // Hardware-validated: func 41 writes are NAC'd unless the synth is truly in the
       // matching EDIT mode. ACK alone is not proof — ensureProgEdit re-reads MODE & STATE.
       say('checking synth mode before enabling live edit…', 'info');
@@ -330,6 +345,7 @@ export default function App() {
           `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
           'err',
         );
+      }
       }
     }
     setEditor(ed);
@@ -677,7 +693,7 @@ export default function App() {
       toast('Edit buffer synchronized', 'ok');
 
       // 6 — editor + live sync verification
-      const live = await openPatchInEditor(patch, id);
+      const live = await openPatchInEditor(patch, id, { respectForeignMode: true });
       setStep('ready', { state: 'done' });
       setConnectReady(true);
       if (live) toast('Live sync active', 'ok');
@@ -748,7 +764,7 @@ export default function App() {
     if (!getPrefs().confirmDiscard || !editorRef.current?.dirty) return true;
     return window.confirm('You have unsaved edits in the current program. Opening another patch will discard them. Continue?');
   };
-  const guardedOpenInEditor = (p: Patch) => { if (discardOk()) void openPatchInEditor(p); };
+  const guardedOpenInEditor = (p: Patch) => { if (discardOk()) void openPatchInEditor(p, identity, { respectForeignMode: true }); };
   const guardedSendToSynth = (p: Patch) => {
     const current = editorRef.current;
     // Pushing the already-open editor contents is not a destructive replacement,
