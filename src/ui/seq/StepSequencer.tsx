@@ -15,11 +15,11 @@ import type { ReactNode } from 'react';
 import { SeqEngine, type SeqHost } from './engine';
 import { SeqRecorder } from './recorder';
 import { SeqMetronome } from './metronome';
-import { SeqGrid, noteName, type SeqGridSelection } from './SeqGrid';
+import { SeqGrid, noteName } from './SeqGrid';
 import {
-  addNote, emptySong, laneAudible, lanePattern, LANE_NAMES, mergeSong,
+  addNote, chainAdvance, chainStart, emptySong, laneAudible, lanePattern, LANE_NAMES, mergeSong,
   normalizeSong, notesAt, parseSong, removeNote, SEQ_MAX_LANES, serializeSong,
-  type SeqLane, type SeqPattern, type SeqSong,
+  type ChainPos, type SeqChainBlock, type SeqLane, type SeqPattern, type SeqSong,
 } from './types';
 
 export interface StepSequencerProps {
@@ -74,7 +74,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const [paintVelocity, setPaintVelocity] = useState(100);
   const [paintLen, setPaintLen] = useState(1);
   const [mode, setMode] = useState<'paint' | 'edit'>('paint');
-  const [selection, setSelection] = useState<SeqGridSelection | null>(null);
+  const [selection, setSelection] = useState<Set<string>>(new Set());
   const [clickOn, setClickOn] = useState(true);
   const [clickVol, setClickVol] = useState(70);
   const [entryStep, setEntryStep] = useState(0);
@@ -88,6 +88,8 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   });
   const [zoom, setZoom] = useState(26);
   const [playhead, setPlayhead] = useState<number | null>(null);
+  /** song mode: which chain block is currently emitting (UI highlight); -1 = none */
+  const [chainNow, setChainNow] = useState(-1);
 
   const songRef = useRef(song);
   songRef.current = song;
@@ -108,7 +110,20 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const metro = useMemo(() => new SeqMetronome(), []);
 
   useEffect(() => () => { engine.dispose(); metro.dispose(); }, [engine, metro]);
-  useEffect(() => { engine.setPattern(mergeSong(song)); }, [engine, song]);
+  useEffect(() => {
+    const sm = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
+    if (!sm) {
+      chainPosRef.current = null;
+      setChainNow(-1);
+      engine.setPattern(mergeSong(song));
+    } else if (!playing) {
+      // staged chain: show what will play first
+      const pos = chainStart(song.chain!);
+      chainPosRef.current = pos;
+      applyChainEntry(pos);
+    }
+    // while playing, the boundary listener owns pattern swaps
+  }, [engine, song, playing]);
   useEffect(() => { engine.setTempo(tempo); }, [engine, tempo]);
   useEffect(() => { engine.setSwing(swing); }, [engine, swing]);
 
@@ -214,6 +229,32 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const paintLenRef = useRef(paintLen);
   paintLenRef.current = paintLen;
 
+  /* ---- song-mode chain scheduling ---------------------------------------------
+   * In song mode the engine always plays ONE lane's loop. The chain defines which
+   * lane plays for how many loops; at each emitted bar boundary (step 0) we consume
+   * one repeat and, when the block is exhausted, swap the engine pattern to the next
+   * block's lane. The swap lands inside the engine's emit listener — which runs before
+   * that boundary step's notes are read, so the new lane takes effect on the seam itself. */
+  const chainPosRef = useRef<ChainPos | null>(null);
+  const applyChainEntry = (pos: ChainPos | null) => {
+    const chain = songRef.current.chain ?? [];
+    const block = pos ? chain[pos.entry] : undefined;
+    const l = block ? songRef.current.lanes[block.lane] : undefined;
+    engine.setPattern(l ? lanePattern(songRef.current, l) : mergeSong(songRef.current));
+    setChainNow(block ? pos!.entry : -1);
+  };
+  const songMode = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!songMode || !playing) return;
+    return engine.onStep((step, _abs) => {
+      if (step !== 0) return;
+      const chain = songRef.current.chain ?? [];
+      if (!chain.length || !chainPosRef.current) return;
+      chainPosRef.current = chainAdvance(chain, chainPosRef.current);
+      applyChainEntry(chainPosRef.current);
+    });
+  }, [engine, songMode, playing]);
+
   // smooth playhead via rAF straight from the engine position
   useEffect(() => {
     if (!playing) {
@@ -268,7 +309,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       return normalizeSong({ ...prev, lanes: [...prev.lanes, { name, events: {} }] });
     });
     setActiveLane(song.lanes.length);
-    setSelection(null);
+    setSelection(new Set());
   };
   const removeLane = (idx: number) => {
     if (song.lanes.length <= 1) return;
@@ -276,7 +317,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
     if (laneHasNotes(l) && !window.confirm(`Remove lane ${l.name}? It has ${Object.keys(l.events).length} step(s) with notes.`)) return;
     setSongState((prev) => normalizeSong({ ...prev, lanes: prev.lanes.filter((_, i) => i !== idx) }));
     setActiveLane((a) => Math.max(0, Math.min(a >= idx ? a - 1 : a, song.lanes.length - 2)));
-    setSelection(null);
+    setSelection(new Set());
   };
   const duplicateLane = (idx: number) => {
     if (song.lanes.length >= SEQ_MAX_LANES) return;
@@ -289,7 +330,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       return normalizeSong({ ...prev, lanes });
     });
     setActiveLane(idx + 1);
-    setSelection(null);
+    setSelection(new Set());
   };
   const renameLane = (idx: number) => {
     const name = window.prompt('Lane name', song.lanes[idx]!.name);
@@ -299,16 +340,46 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   // editing helpers target the active lane
   const editActiveLane = (fn: (p: SeqPattern) => SeqPattern) => setSongState((prev) => normalizeSong(updateLane(prev, laneIdx, fn)));
 
-  const selNote = selection ? notesAt(pattern, selection.step).find((n) => n.note === selection.note) : undefined;
+  // selection is a set of 'step:note' keys — single or multi (marquee / shift-click)
+  const selEntries = [...selection].map((k) => {
+    const [st, nt] = k.split(':').map(Number);
+    return { step: st!, note: nt!, key: k };
+  });
+  const selNote = selEntries.length === 1 ? notesAt(pattern, selEntries[0]!.step).find((n) => n.note === selEntries[0]!.note) : undefined;
+  const applyToSelection = (fn: (n: { note: number; velocity: number; gate: number }) => { note: number; velocity: number; gate: number }) => {
+    editActiveLane((lp) => {
+      let out = lp;
+      for (const { step, note } of selEntries) {
+        const cur = notesAt(out, step).find((n) => n.note === note);
+        if (cur) out = addNote(out, step, fn(cur));
+      }
+      return out;
+    });
+  };
+  const deleteSelection = () => {
+    editActiveLane((lp) => {
+      let out = lp;
+      for (const { step, note } of selEntries) out = removeNote(out, step, note);
+      return out;
+    });
+    setSelection(new Set());
+  };
 
   const onEditKey = (e: React.KeyboardEvent) => {
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection.size) {
       e.preventDefault();
-      editActiveLane((lp) => removeNote(lp, selection.step, selection.note));
-      setSelection(null);
+      deleteSelection();
     } else if (e.key === 'Escape') {
-      setSelection(null);
+      setSelection(new Set());
     }
+  };
+
+  /* ---- chain editing ---- */
+  const setChain = (fn: (c: SeqChainBlock[]) => SeqChainBlock[]) => {
+    setSongState((prev) => normalizeSong({ ...prev, chain: fn(prev.chain ?? []) }));
+  };
+  const setSongMode = (mode: 'layers' | 'song') => {
+    setSongState((prev) => normalizeSong({ ...prev, mode, chain: prev.chain?.length ? prev.chain : prev.lanes.map((_, i) => ({ lane: i, repeats: 1 })) }));
   };
 
   const anySolo = song.lanes.some((l) => l.solo);
@@ -328,7 +399,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
               role="tab"
               aria-selected={i === laneIdx}
               title={`lane ${l.name} — click to edit/record on it, double-click to rename${l.muted ? ' (muted)' : ''}`}
-              onClick={() => { setActiveLane(i); setSelection(null); }}
+              onClick={() => { setActiveLane(i); setSelection(new Set()); }}
               onDoubleClick={() => renameLane(i)}
             >
               {l.name}{laneHasNotes(l) && <span className="seq-lanedot" aria-hidden="true" />}
@@ -354,7 +425,38 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         {song.lanes.length < SEQ_MAX_LANES && (
           <button type="button" className="seq-lane seq-laneadd" title={`add a lane (${song.lanes.length}/${SEQ_MAX_LANES}) — all lanes share the loop, tempo and swing`} onClick={addLane}>＋</button>
         )}
+        <span className="seq-songmode" role="group" aria-label="playback mode">
+          <button type="button" className={`seq-mode${!songMode ? ' seq-active' : ''}`} title="layers mode: all audible lanes play the loop together" onClick={() => setSongMode('layers')}>layers</button>
+          <button type="button" className={`seq-mode${songMode ? ' seq-active' : ''}`} title="song mode: the chain below plays one lane at a time, each for its repeat count — intro/verse/bridge sequencing" onClick={() => setSongMode('song')}>song</button>
+        </span>
       </div>
+      {song.mode === 'song' && (
+        <div className="seq-chainbar" role="group" aria-label="song chain">
+          <span className="seq-chainlabel">chain</span>
+          {(song.chain ?? []).map((b, i) => {
+            const l = song.lanes[b.lane];
+            return (
+              <span key={i} className={`seq-chainblock${i === chainNow && playing ? ' seq-chainnow' : ''}`} title={l ? `${l.name} ×${b.repeats}` : 'missing lane'}>
+                <span className="seq-chainname">{l?.name ?? '?'}</span>
+                <span className="seq-chainrep">
+                  <button type="button" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.max(1, x.repeats - 1) } : x)))}>−</button>
+                  <em>×{b.repeats}</em>
+                  <button type="button" onClick={() => setChain((c) => c.map((x, j) => (j === i ? { ...x, repeats: Math.min(64, x.repeats + 1) } : x)))}>+</button>
+                </span>
+                {i > 0 && <button type="button" title="move earlier" onClick={() => setChain((c) => { const n = [...c]; [n[i - 1], n[i]] = [n[i]!, n[i - 1]!]; return n; })}>◀</button>}
+                {i < (song.chain?.length ?? 0) - 1 && <button type="button" title="move later" onClick={() => setChain((c) => { const n = [...c]; [n[i], n[i + 1]] = [n[i + 1]!, n[i]!]; return n; })}>▶</button>}
+                <button type="button" title="remove from chain" onClick={() => setChain((c) => c.filter((_, j) => j !== i))}>✕</button>
+              </span>
+            );
+          })}
+          <span className="seq-chainadd">
+            {song.lanes.map((l, i) => (
+              <button key={i} type="button" className="seq-minibtn" title={`append ${l.name} to the chain`} onClick={() => setChain((c) => [...c, { lane: i, repeats: 1 }])}>+{l.name}</button>
+            ))}
+          </span>
+          <span className="dim seq-chainhint">{song.chain?.length ? 'loops the whole chain — the lit block is playing' : 'append lanes to build the song order'}</span>
+        </div>
+      )}
       <div className="seq-transport">
         <button type="button" className={`seq-play${playing ? ' seq-active' : ''}`} onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'}>
           {playing ? '❚❚' : '▶'}
@@ -416,7 +518,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         <label className="seq-ctl">zoom
           <input type="range" min={16} max={48} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
         </label>
-        <button type="button" className="seq-clear" onClick={() => { editActiveLane((lp) => ({ ...lp, events: {} })); setSelection(null); }} title={`clear lane ${lane.name}`}>clear</button>
+        <button type="button" className="seq-clear" onClick={() => { editActiveLane((lp) => ({ ...lp, events: {} })); setSelection(new Set()); }} title={`clear lane ${lane.name}`}>clear</button>
         {recording && !playing && (
           <span className="seq-entryctl" role="group" aria-label="step entry">
             step entry @ {entryStep + 1}
@@ -430,7 +532,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
           const name = e.target.value;
           if (!name) return;
           const s = parseSong(slots[name] ?? '');
-          if (s) { setSongState(normalizeSong(s)); setSelection(null); setActiveLane(0); }
+          if (s) { setSongState(normalizeSong(s)); setSelection(new Set()); setActiveLane(0); }
         }} title="load a saved song slot (lanes included)">
           <option value="">load slot…</option>
           {Object.keys(slots).sort().map((n) => <option key={n} value={n}>{n}</option>)}
@@ -474,15 +576,15 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         </label>
         <span className="seq-val dim" title="slots store the whole song — all lanes, mutes, solos and channel assignments">lanes saved inside slots</span>
       </div>
-      {mode === 'edit' && selNote && selection && (
+      {mode === 'edit' && selNote && selEntries.length === 1 && (
         <div className="seq-editpanel" role="group" aria-label="note edit">
-          <span className="seq-editname">{noteName(selNote.note)} · {lane.name} · step {selection.step + 1}</span>
+          <span className="seq-editname">{noteName(selNote.note)} · {lane.name} · step {selEntries[0]!.step + 1}</span>
           <label className="seq-ctl">length
             <input
               type="number" min={0.25} max={song.length} step={0.25} value={selNote.gate}
               onChange={(e) => {
                 const gate = Math.min(Math.max(Number(e.target.value) || 1, 0.25), song.length);
-                editActiveLane((lp) => addNote(lp, selection.step, { ...selNote, gate }));
+                editActiveLane((lp) => addNote(lp, selEntries[0]!.step, { ...selNote, gate }));
               }}
             />
             <span className="seq-val">steps</span>
@@ -490,15 +592,36 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
           <label className="seq-ctl">vel
             <input
               type="range" min={1} max={127} value={selNote.velocity}
-              onChange={(e) => editActiveLane((lp) => addNote(lp, selection.step, { ...selNote, velocity: Number(e.target.value) }))}
+              onChange={(e) => editActiveLane((lp) => addNote(lp, selEntries[0]!.step, { ...selNote, velocity: Number(e.target.value) }))}
             />
             <span className="seq-val">{selNote.velocity}</span>
           </label>
-          <button type="button" className="seq-clear" onClick={() => { editActiveLane((lp) => removeNote(lp, selection.step, selection.note)); setSelection(null); }}>delete</button>
-          <button type="button" className="seq-mode" onClick={() => setSelection(null)}>deselect</button>
+          <button type="button" className="seq-clear" onClick={deleteSelection}>delete</button>
+          <button type="button" className="seq-mode" onClick={() => setSelection(new Set())}>deselect</button>
         </div>
       )}
-      {mode === 'edit' && !selNote && <p className="seq-rechint">edit mode — click a note on lane {lane.name} to select it; length and velocity appear here. Delete key removes it.</p>}
+      {mode === 'edit' && selEntries.length > 1 && (
+        <div className="seq-editpanel" role="group" aria-label="multi-note edit">
+          <span className="seq-editname">{selEntries.length} notes · {lane.name}</span>
+          <label className="seq-ctl">set vel
+            <input type="range" min={1} max={127} defaultValue={100}
+              onChange={(e) => applyToSelection((n) => ({ ...n, velocity: Number(e.target.value) }))}
+            />
+          </label>
+          <label className="seq-ctl">set len
+            <input type="number" min={0.25} max={song.length} step={0.25} defaultValue={1}
+              onChange={(e) => {
+                const gate = Math.min(Math.max(Number(e.target.value) || 1, 0.25), song.length);
+                applyToSelection((n) => ({ ...n, gate }));
+              }}
+            />
+            <span className="seq-val">steps</span>
+          </label>
+          <button type="button" className="seq-clear" onClick={deleteSelection}>delete all</button>
+          <button type="button" className="seq-mode" onClick={() => setSelection(new Set())}>deselect</button>
+        </div>
+      )}
+      {mode === 'edit' && !selection.size && <p className="seq-rechint">edit mode — click a note on lane {lane.name} to select it; shift/ctrl+click adds more; drag on empty cells marquees a region. Delete key removes the selection.</p>}
       {recording && !playing && <p className="seq-rechint">recording armed, transport stopped — <strong>step entry into lane {lane.name}</strong>: keys write at the cursor (step {entryStep + 1}) with the brush length and advance on release; chords write whole. rest ▸ skips ahead; click a step number to reposition. Press ▶ instead for live overdub.</p>}
       {recording && playing && <p className="seq-rechint seq-reclive" role="status">● recording into lane {lane.name} — overdubbing onto the loop</p>}
       <SeqGrid
@@ -509,7 +632,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         paintLen={paintLen}
         mode={mode}
         selected={selection}
-        onSelect={setSelection}
+        onSelectionChange={setSelection}
         stepWidth={zoom}
         entryStep={recording && !playing ? entryStep : null}
         onEntryStep={recording && !playing ? setEntryStep : undefined}

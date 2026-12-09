@@ -41,13 +41,26 @@ export interface SeqLane {
   events: Record<number, SeqNote[]>;
 }
 
-/** multi-lane song: the lanes are parallel note maps over one shared loop */
+/** one block of the song-mode chain: play this lane's loop N times, then move on */
+export interface SeqChainBlock {
+  /** index into SeqSong.lanes */
+  lane: number;
+  /** how many times the lane's loop plays before advancing (1..64) */
+  repeats: number;
+}
+
+/** multi-lane song: the lanes are parallel note maps over one shared loop.
+ *  mode 'layers' (default): all audible lanes play together.
+ *  mode 'song': the chain plays one lane at a time, each for its repeat count, then loops. */
 export interface SeqSong {
   /** 1..64 steps */
   length: number;
   /** steps per beat: 4 = 16ths (default), 2 = 8ths, 8 = 32ths */
   stepsPerBeat: number;
   lanes: SeqLane[];
+  mode?: 'layers' | 'song';
+  /** ordered playback list for song mode — empty chain falls back to layers behavior */
+  chain?: SeqChainBlock[];
 }
 
 export const SEQ_MAX_LANES = 8;
@@ -160,6 +173,9 @@ export function mergeSong(song: SeqSong): SeqPattern {
 export function normalizeSong(song: SeqSong): SeqSong {
   const length = Math.min(Math.max(Math.round(song.length) || 16, 1), SEQ_LIMITS.maxSteps);
   const stepsPerBeat = [1, 2, 4, 8].includes(song.stepsPerBeat) ? song.stepsPerBeat : 4;
+  const chain = (Array.isArray(song.chain) ? song.chain : [])
+    .map((b) => ({ lane: Math.round(b?.lane ?? -1), repeats: Math.min(Math.max(Math.round(b?.repeats ?? 1) || 1, 1), 64) }))
+    .filter((b) => b.lane >= 0 && b.lane < (Array.isArray(song.lanes) ? song.lanes.length : 0));
   const lanes = (Array.isArray(song.lanes) ? song.lanes : [])
     .slice(0, SEQ_MAX_LANES)
     .map((l, i) => {
@@ -173,21 +189,50 @@ export function normalizeSong(song: SeqSong): SeqSong {
       return lane;
     });
   if (!lanes.length) lanes.push(emptyLane('A'));
-  return { length, stepsPerBeat, lanes };
+  const out: SeqSong = { length, stepsPerBeat, lanes };
+  if (song.mode === 'song') out.mode = 'song';
+  if (chain.length) out.chain = chain;
+  return out;
+}
+
+/* ---- song-mode chain playback (pure — the component and tests share it) --------------------- */
+
+export interface ChainPos {
+  /** index into the chain */
+  entry: number;
+  /** loops of the current entry left to play, including the current one */
+  barsLeft: number;
+}
+
+/** start of a chain run: first entry, all its repeats pending */
+export function chainStart(chain: SeqChainBlock[]): ChainPos | null {
+  return chain.length ? { entry: 0, barsLeft: chain[0]!.repeats } : null;
+}
+
+/**
+ * Called when a full loop of the current entry has played (a new bar boundary is emitted).
+ * Consumes one repeat; when the entry is exhausted it advances — wrapping at the end,
+ * so the chain itself is an infinite loop.
+ */
+export function chainAdvance(chain: SeqChainBlock[], pos: ChainPos): ChainPos {
+  const barsLeft = pos.barsLeft - 1;
+  if (barsLeft > 0) return { ...pos, barsLeft };
+  const entry = (pos.entry + 1) % chain.length;
+  return { entry, barsLeft: chain[entry]!.repeats };
 }
 
 /** song file format v2; parseSong also reads v1 single-map files (they become lane A) */
 export function serializeSong(song: SeqSong): string {
   const s = normalizeSong(song);
-  return JSON.stringify({ v: 2, length: s.length, stepsPerBeat: s.stepsPerBeat, lanes: s.lanes });
+  return JSON.stringify({ v: 2, length: s.length, stepsPerBeat: s.stepsPerBeat, lanes: s.lanes, mode: s.mode, chain: s.chain });
 }
 
 export function parseSong(json: string): SeqSong | null {
   try {
-    const raw = JSON.parse(json) as { v?: number; length?: number; stepsPerBeat?: number; lanes?: SeqLane[]; events?: SeqPattern['events'] };
+    const raw = JSON.parse(json) as { v?: number; length?: number; stepsPerBeat?: number; lanes?: SeqLane[]; events?: SeqPattern['events']; mode?: SeqSong['mode']; chain?: SeqChainBlock[] };
     if (typeof raw !== 'object' || raw === null || typeof raw.length !== 'number') return null;
     if (Array.isArray(raw.lanes)) {
-      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, lanes: raw.lanes });
+      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, lanes: raw.lanes, mode: raw.mode as SeqSong['mode'], chain: raw.chain as SeqSong['chain'] });
     }
     if (raw.events && typeof raw.events === 'object') {
       // v1 single-map migration

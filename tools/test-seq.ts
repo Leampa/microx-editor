@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, type SeqPattern } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, type SeqPattern } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -319,6 +319,18 @@ console.log('recorder durations');
   const migrated = parseSong(v1);
   check('v1 file migrates to a one-lane song',
     migrated?.lanes.length === 1 && migrated.lanes[0]!.name === 'A' && (migrated.lanes[0]!.events[2]?.[0]?.note === 62));
+}
+
+
+// ---- song-mode chain positions ---------------------------------------------------------------
+{
+  console.log('chain');
+  const chain = [{ lane: 0, repeats: 2 }, { lane: 1, repeats: 1 }, { lane: 2, repeats: 3 }];
+  let pos = chainStart(chain)!;
+  const seq: number[] = [pos.entry];
+  for (let i = 0; i < 7; i++) { pos = chainAdvance(chain, pos); seq.push(pos.entry); }
+  // A(×2) B(×1) C(×3) then wraps: entries emit for bars 0,1|2|3,4,5|6,7...
+  check('chain order + repeats + wrap', seq.join(',') === '0,0,1,2,2,2,0,0', seq.join(','));
 }
 
 console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine + recorder checks passed');

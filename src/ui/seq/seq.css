@@ -199,3 +199,25 @@
 .seq-ghost-5 { border-color: color-mix(in srgb, #c98fd4 55%, transparent); }
 .seq-ghost-6 { border-color: color-mix(in srgb, #d4d48f 55%, transparent); }
 .seq-ghost-7 { border-color: color-mix(in srgb, #8fd4c9 55%, transparent); }
+
+/* edit-mode marquee + multi-selection */
+.seq-grid.seq-edit .seq-cell:not(.seq-on) { cursor: crosshair; }
+.seq-cell.seq-marquee { background: color-mix(in srgb, var(--mx-accent-2) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mx-accent-2) 35%, transparent); }
+
+/* song-mode chain strip */
+.seq-songmode { display: inline-flex; gap: 3px; margin-left: auto; }
+.seq-chainbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 0; }
+.seq-chainlabel { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mx-text-dim, var(--mx-text)); margin-right: 2px; }
+.seq-chainblock {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px;
+  border: 1px solid var(--mx-module-border); border-radius: 3px; background: var(--mx-panel); font-size: 10px;
+}
+.seq-chainblock .seq-chainname { font-weight: 800; color: var(--mx-accent); }
+.seq-chainblock.seq-chainnow { border-color: var(--mx-accent-2); box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent-2) 45%, transparent); }
+.seq-chainblock.seq-chainnow .seq-chainname { color: var(--mx-accent-2); }
+.seq-chainrep { display: inline-flex; align-items: center; gap: 1px; font-family: ui-monospace, Menlo, monospace; }
+.seq-chainrep em { font-style: normal; font-size: 9px; min-width: 20px; text-align: center; }
+.seq-chainblock button { font-size: 8px; padding: 0 3px; line-height: 13px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-chainblock button:hover { border-color: var(--mx-module-border); color: var(--mx-text); }
+.seq-chainadd { display: inline-flex; gap: 2px; }
+.seq-chainhint { font-size: 9px; }
