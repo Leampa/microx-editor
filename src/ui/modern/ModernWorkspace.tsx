@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Knob } from '../design/Knob';
 import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
@@ -32,6 +34,7 @@ export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow
   { id: 'program', title: 'Program', wide: true },
   { id: 'combi', title: 'Combination', wide: true },
   { id: 'joystick', title: 'Joystick / XY', narrow: true },
+  { id: 'master', title: 'Master volume', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
   { id: 'osc2', title: 'Oscillator 2' },
   { id: 'filter1', title: 'Filter 1' },
@@ -77,6 +80,8 @@ export interface ModernWorkspaceProps {
   /** user-initiated verified hop between COMBI PLAY and COMBI EDIT */
   onCombiModeChange?: (mode: Mode) => void;
   onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
+  /** CC7 master volume — sent on every sounding channel (combi timbres / global) */
+  onMasterVolume?: (value: number) => void;
   onCombiArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   perfCC: Record<number, number>;
   arpCtl: Record<string, number>;
@@ -100,6 +105,44 @@ export interface ModernWorkspaceProps {
 }
 
 /** Modular modern editor: synthesis blocks as independently arrangeable modules. */
+/** Big-panel-style master volume knob — CC7 sender. Display starts at full scale and
+ *  only transmits once touched (the synth's current CC7 state is not readable). */
+function MasterVolume({ connected, onSend }: { connected: boolean; onSend?: (value: number) => void }): ReactNode {
+  const [value, setValue] = useState(127);
+  const [touched, setTouched] = useState(false);
+  const send = (v: number) => {
+    setValue(v);
+    if (!touched) setTouched(true);
+    onSend?.(v);
+  };
+  return (
+    <div className="mvol-root">
+      <div className="mvol-knobwrap">
+        <Knob
+          value={value}
+          min={0}
+          max={127}
+          size={86}
+          label="volume"
+          format={(v) => (touched ? String(v) : '—')}
+          defaultValue={127}
+          disabled={!connected || !onSend}
+          onChange={send}
+          title="CC7 master volume — drag vertically (coarse) or horizontally (fine)"
+        />
+        <span className="mvol-ticks" aria-hidden="true">
+          {Array.from({ length: 11 }, (_, i) => (
+            <span key={i} className="mvol-tick" style={{ transform: `rotate(${-135 + i * 27}deg) translateY(-54px)` }} />
+          ))}
+        </span>
+      </div>
+      <span className="dim mvol-note">
+        {connected ? (touched ? `CC7 → ${value}` : 'full scale until touched') : 'connect the synth'}
+      </span>
+    </div>
+  );
+}
+
 export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const { editor, library } = props;
   const fallbackEditor = useMemo(() => new PatchEditor({ kind: 'program', index: null, data: new Uint8Array(SPEC.tables.program.size) }), []);
@@ -372,6 +415,11 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
       info: 'Virtual performance joystick. X is 14-bit pitch bend, Y+ is CC1 and Y− is CC2. These are channel messages only — they never edit the program or write flash.',
       render: () => <JoystickPad connected={props.connected} onSendPitchBend={props.onSendPitchBend} onSendCC={props.onSendCC} />,
+    },
+    {
+      id: 'master', title: 'Master volume', narrow: true,
+      info: 'Software master volume — CC7 on every sounding channel: each combi timbre\'s own channel (Off timbres skipped) or the global channel outside combis. The panel\'s physical VOLUME knob is analog and not MIDI-controllable, so this is the performance master. Starts at full and only transmits when touched — the synth\'s current CC7 state is not readable.',
+      render: () => <MasterVolume connected={props.connected} onSend={props.onMasterVolume} />,
     },
     {
       id: 'osc1', title: 'Oscillator 1',

@@ -459,3 +459,20 @@ Verification: npm run build + lint (only the known pre-existing diagnostics)
 
 Verification: npm run build + lint (only known pre-existing diagnostics)
 + test-combi pass.
+
+### Master volume module (yapa item 3)
+
+- New narrow module "Master volume": panel-style big rotary (86px) with a
+  radial tick ring like the microX VOLUME knob. Sends CC7 on every sounding
+  channel — in a combi each timbre's own channel (Off timbres skipped, Gbl
+  resolves to the device channel), otherwise just the global channel.
+  Channel messages only; no mode requirements.
+- The knob displays full scale with a dash until first touched (the synth's
+  current CC7 state is not readable), then transmits absolute values.
+  The physical VOLUME knob on the panel is analog and not MIDI-controllable,
+  so this is the software master for live work.
+- Hardware reference photos archived in docs/design/hardware-ref/ for the
+  upcoming microX-skin theme work.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi + test-seq pass.

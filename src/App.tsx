@@ -8,7 +8,7 @@ import { runBackup, type BackupStepProgress, type BackupResult } from './midi/se
 import { PatchEditor } from './core/editor';
 import { attachLiveSync, parseParamChange } from './midi/sync';
 import {
-  applyCombiArpParam, applyTimbreEditParam, applyTimbreParam, combiArpGroupFromId,
+  applyCombiArpParam, applyTimbreEditParam, applyTimbreParam, combiArpGroupFromId, combiTimbres,
   combiArpParamChange, combiTimbreParamChange, COMBI_PLAY_UNIT_SUBS, COMBI_TIMBRE_COUNT,
   type CombiArpGroup,
 } from './core/combi';
@@ -552,6 +552,32 @@ export default function App() {
   };
 
   /**
+   * Master volume widget — CC7 on every sounding channel. In a combi that means each
+   * timbre's own channel (Off timbres skipped; Gbl resolves to the device channel);
+   * outside combis it is just the global channel. Channel messages only — no sysex,
+   * no mode requirements. The panel's physical VOLUME knob is analog and not MIDI-
+   * controllable, so this is the software master.
+   */
+  const masterVolume = (value: number) => {
+    if (!identity) return;
+    const v = Math.max(0, Math.min(127, Math.round(value)));
+    const chans = new Set<number>();
+    const combi = activeCombiRef.current;
+    if (combi) {
+      for (const t of combiTimbres(combi.data)) {
+        if (t.status === 1) continue;
+        chans.add(t.channel === 16 ? identity.channel : t.channel);
+      }
+    }
+    if (chans.size === 0) chans.add(identity.channel);
+    for (const ch of chans) {
+      try {
+        link.send(Uint8Array.from([0xb0 | (ch & 0x0f), 0x07, v]));
+      } catch { /* offline */ }
+    }
+  };
+
+  /**
    * Live combi arpeggiator edit (Combination module ARP panel). Same contract as
    * combiTimbreEdit: mirror locally, transmit func 41 only in a confirmed combi mode.
    * COMBI PLAY accepts common subs 00-06 and unit subs 00-02/06-09 only (TABLE 5).
@@ -1030,6 +1056,7 @@ export default function App() {
           combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
           onCombiModeChange={combiModeChange}
           onCombiTimbreEdit={combiTimbreEdit}
+          onMasterVolume={masterVolume}
           onCombiArpEdit={combiArpEdit}
           perfCC={perfCC}
           arpCtl={arpCtl}
