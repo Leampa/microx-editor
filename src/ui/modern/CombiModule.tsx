@@ -4,7 +4,7 @@
  * live-editable (func 41, TABLE 5) when the synth is confirmed in a combi mode; the
  * rest of the timbre fields are read-only until COMBI EDIT coverage is verified.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Patch } from '../../core/model';
 import { patchName } from '../../core/model';
 import type { Library } from '../../core/library';
@@ -54,6 +54,52 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
   const editable = live && !!onTimbreEdit;
   const editEditable = !!editLive && !!onTimbreEdit;
   const arpEditable = live && !!onArpEdit;
+
+  // mute/solo via the STATUS param (n,03 — accepted in COMBI PLAY): mute stores the
+  // timbre's previous status and switches it Off; solo mutes every other timbre.
+  // Memories live in the component because the combi dump round-trips through the synth.
+  const [muteMem, setMuteMem] = useState<Record<number, number>>({});
+  const [soloState, setSoloState] = useState<{ timbre: number; mem: Record<number, number> } | null>(null);
+
+  const toggleMute = (i: number) => {
+    if (!onTimbreEdit) return;
+    const t = timbres[i];
+    if (!t) return;
+    if (t.status !== 1) {
+      setMuteMem((m) => ({ ...m, [i]: t.status }));
+      onTimbreEdit(i, CombiTimbreSub.status, 1);
+    } else {
+      onTimbreEdit(i, CombiTimbreSub.status, muteMem[i] ?? 0);
+      setMuteMem((m) => {
+        const next = { ...m };
+        delete next[i];
+        return next;
+      });
+    }
+  };
+
+  const toggleSolo = (i: number) => {
+    if (!onTimbreEdit) return;
+    if (soloState?.timbre === i) {
+      // unsolo: restore every remembered status
+      for (const [j, st] of Object.entries(soloState.mem)) {
+        if (timbres[Number(j)]?.status !== st) onTimbreEdit(Number(j), CombiTimbreSub.status, st);
+      }
+      setSoloState(null);
+      return;
+    }
+    const mem: Record<number, number> = {};
+    timbres.forEach((t, j) => {
+      if (j === i) return;
+      if (t.status !== 1) {
+        mem[j] = t.status;
+        onTimbreEdit(j, CombiTimbreSub.status, 1);
+      }
+    });
+    const t = timbres[i];
+    if (t && t.status === 1) onTimbreEdit(i, CombiTimbreSub.status, muteMem[i] ?? 0);
+    setSoloState({ timbre: i, mem });
+  };
 
   if (!combi) {
     return <p className="dim">No combination loaded — press COMBI on the panel (or send one from the librarian) and the 8 timbres appear here.</p>;
@@ -138,12 +184,32 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
                   ) : TIMBRE_STATUS[t.status] ?? t.status}
                 </td>
                 <td className="combi-num">
-                  {editable ? (
-                    <span className="combi-slider">
-                      <input type="range" min={0} max={127} value={t.volume} onChange={(e) => onTimbreEdit!(i, CombiTimbreSub.volume, Number(e.target.value))} />
-                      <span className="combi-val">{t.volume}</span>
-                    </span>
-                  ) : t.volume}
+                  <span className="combi-volcell">
+                    {editable ? (
+                      <span className="combi-slider">
+                        <input type="range" min={0} max={127} value={t.volume} onChange={(e) => onTimbreEdit!(i, CombiTimbreSub.volume, Number(e.target.value))} />
+                        <span className="combi-val">{t.volume}</span>
+                      </span>
+                    ) : t.volume}
+                    {editable && (
+                      <span className="combi-ms">
+                        <button
+                          type="button"
+                          className={`combi-msbtn${t.status === 1 ? ' combi-msbtn-mute-on' : ''}`}
+                          title={t.status === 1 ? `unmute T${i + 1} (restore status)` : `mute T${i + 1} (status → Off, restorable)`}
+                          aria-pressed={t.status === 1}
+                          onClick={() => toggleMute(i)}
+                        >M</button>
+                        <button
+                          type="button"
+                          className={`combi-msbtn${soloState?.timbre === i ? ' combi-msbtn-solo-on' : ''}`}
+                          title={soloState?.timbre === i ? `unsolo T${i + 1} (restore all statuses)` : `solo T${i + 1} (mute every other timbre, restorable)`}
+                          aria-pressed={soloState?.timbre === i}
+                          onClick={() => toggleSolo(i)}
+                        >S</button>
+                      </span>
+                    )}
+                  </span>
                 </td>
                 <td className="combi-num">
                   {editable ? (
