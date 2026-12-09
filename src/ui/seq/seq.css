@@ -197,6 +197,20 @@
 }
 .seq-lane .seq-minibtn.seq-on { background: var(--mx-accent-2); color: var(--mx-panel); border-color: var(--mx-accent-2); }
 .seq-lane .seq-minibtn.seq-solo-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.seq-lane .seq-minibtn.seq-dr-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.seq-lane .seq-minibtn:disabled { opacity: 0.35; cursor: default; }
+.seq-kitname { font-size: 8px; color: var(--mx-dim); letter-spacing: 0.04em; align-self: center; padding: 0 4px; white-space: nowrap; }
+.seq-rowlabel .seq-grptag {
+  font: 7px/1 ui-monospace, Menlo, monospace;
+  color: var(--mx-panel);
+  border-radius: 2px;
+  padding: 1px 2px;
+  margin-right: 3px;
+  flex: 0 0 auto;
+  font-style: normal;
+}
+.seq-rowlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seq-drums .seq-rowlabel { flex-basis: 92px; font-size: 8px; justify-content: flex-start; padding-left: 4px; padding-right: 3px; }
 .seq-lane select { font-size: 8px; padding: 0 1px; max-width: 40px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
 .seq-ghost { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 1px; border: 1px dashed color-mix(in srgb, var(--mx-text) 30%, transparent); pointer-events: none; z-index: 1; opacity: 0.5; }
 .seq-ghost-1 { border-color: color-mix(in srgb, var(--mx-accent-2) 60%, transparent); }

@@ -14,6 +14,7 @@ import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
 import { JoystickPad } from './JoystickPad';
 import { StepSequencer } from '../seq/StepSequencer';
+import { drumKitName, drumKitRows } from '../../core/drumkits';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
@@ -183,6 +184,17 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const arpBottomVelocityField = arpParam('BOTTOM VELOCITY');
   const arpPatternNoField = arpParam('PATTERN NO.');
   const programArpNo = editor && arpPatternNoField ? editor.getField(arpPatternNoField) : null;
+
+  // drum programs (OSCILLATOR MODE = Drums) select their kit via the OSC1
+  // "HI SAMPLE NO." word — the sequencer's per-lane drum map follows it
+  const oscModeField = params.find((f) => f.section === 'COMMON PARAMETERS' && f.name === 'OSCILLATOR MODE');
+  const hiSampleField = params.find((f) => f.section === 'OSCILLATOR 1' && f.name === 'HI SAMPLE NO.');
+  const drumKitNo = editor && editor.patch.kind === 'program' && oscModeField && hiSampleField && editor.getField(oscModeField) === 2
+    ? editor.getField(hiSampleField)
+    : null;
+  const seqDrumKit = drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
+    ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
+    : null;
   const programArpUserIndex = programArpNo == null ? null : arpUserIndexFromProgramValue(programArpNo);
 
   useEffect(() => {
@@ -460,6 +472,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           noteOnEvents={props.noteOnEvents}
           noteOffEvents={props.noteOffEvents}
           channel={props.seqChannel ?? 0}
+          drumKit={seqDrumKit}
           initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           tempoValue={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           onTempoChange={editor && arpTempoField ? (bpm) => {

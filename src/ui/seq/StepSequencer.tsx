@@ -37,6 +37,10 @@ export interface StepSequencerProps {
   initialTempo?: number;
   /** MIDI channel 0..15 */
   channel?: number;
+  /** when the loaded program is a drum program, its kit's note map enables the
+   *  per-lane "dr" toggle: the grid renders the kit's populated keys with the
+   *  real sample names and choke-group tags instead of the chromatic piano */
+  drumKit?: { name: string; rows: { note: number; label: string; low?: string; grp: number }[] } | null;
   storageKey?: string;
 }
 
@@ -56,7 +60,7 @@ function updateLane(song: SeqSong, idx: number, fn: (p: SeqPattern) => SeqPatter
 
 const laneHasNotes = (l: SeqLane) => Object.keys(l.events).length > 0;
 
-export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, onTempoChange, initialTempo, channel = 0, storageKey = 'minix-sync:seq' }: StepSequencerProps): ReactNode {
+export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, onTempoChange, initialTempo, channel = 0, drumKit = null, storageKey = 'minix-sync:seq' }: StepSequencerProps): ReactNode {
   const [song, setSongState] = useState<SeqSong>(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -420,6 +424,17 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
     .filter(({ i }) => i !== laneIdx)
     .map(({ l, i }) => ({ events: l.events, tint: i % 8, audible: laneAudible(l, anySolo) }));
 
+  // drum-kit row map for the active lane (when it's flagged and a kit is known)
+  const rowSource = useMemo(() => {
+    if (!lane.drums || !drumKit?.rows.length) return null;
+    const byNote = new Map(drumKit.rows.map((r) => [r.note, r]));
+    return {
+      notes: drumKit.rows.map((r) => r.note),
+      label: (n: number) => byNote.get(n)?.label ?? noteName(n),
+      grp: (n: number) => byNote.get(n)?.grp ?? 0,
+    };
+  }, [lane.drums, drumKit]);
+
   return (
     <div className="seq-root" onKeyDown={onEditKey}>
       <div className="seq-lanebar" role="tablist" aria-label="sequencer lanes">
@@ -440,6 +455,13 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             </button>
             <button type="button" className={`seq-minibtn${l.muted ? ' seq-on' : ''}`} title={l.muted ? 'unmute lane' : 'mute lane'} onClick={() => setLane(i, { muted: !l.muted })}>m</button>
             <button type="button" className={`seq-minibtn${l.solo ? ' seq-solo-on' : ''}`} title={l.solo ? 'unsolo lane' : 'solo lane (only soloed lanes play)'} onClick={() => setLane(i, { solo: !l.solo })}>s</button>
+            <button
+              type="button"
+              className={`seq-minibtn${l.drums ? ' seq-dr-on' : ''}`}
+              disabled={!drumKit}
+              title={drumKit ? `drum map — grid shows the populated keys of "${drumKit.name}" with real sample names and choke-group tags` : 'drum map — load a drum program on the synth to enable (kit map follows the loaded patch)'}
+              onClick={() => setLane(i, { drums: !l.drums })}
+            >dr</button>
             <select
               value={l.ch ?? -1}
               title="MIDI channel for this lane — default follows the global channel; assign a different one to drive another timbre in COMBI mode"
@@ -458,6 +480,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         ))}
         {song.lanes.length < SEQ_MAX_LANES && (
           <button type="button" className="seq-lane seq-laneadd" title={`add a lane (${song.lanes.length}/${SEQ_MAX_LANES}) — all lanes share the loop, tempo and swing`} onClick={addLane}>＋</button>
+        )}
+        {lane.drums && drumKit && (
+          <span className="seq-kitname" title={`lane ${lane.name} maps "${drumKit.name}" — rows show populated keys only, colored tag = choke group`}>◈ {drumKit.name}</span>
         )}
         <span className="seq-songmode" role="group" aria-label="playback mode">
           <button type="button" className={`seq-mode${!songMode ? ' seq-active' : ''}`} title="layers mode: all audible lanes play the loop together" onClick={() => setSongMode('layers')}>layers</button>
@@ -729,6 +754,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         entryStep={recording && !playing ? entryStep : null}
         onEntryStep={recording && !playing ? setEntryStep : undefined}
         ghostLanes={ghostLanes.filter((g) => g.audible).map((g) => ({ events: g.events, tint: g.tint }))}
+        rowSource={rowSource}
       />
     </div>
   );

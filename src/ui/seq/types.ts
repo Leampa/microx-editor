@@ -37,6 +37,8 @@ export interface SeqLane {
   solo?: boolean;
   /** MIDI channel 0..15 override — in COMBI mode each lane can drive a different timbre */
   ch?: number;
+  /** true → the grid shows the drum-kit row map (populated keys + names) instead of the chromatic piano */
+  drums?: boolean;
   /** step index → notes starting on that step */
   events: Record<number, SeqNote[]>;
 }
@@ -207,6 +209,7 @@ export function normalizeSong(song: SeqSong): SeqSong {
       if (l?.muted) lane.muted = true;
       if (l?.solo) lane.solo = true;
       if (l?.ch != null && l.ch >= 0 && l.ch <= 15) lane.ch = l.ch;
+      if (l?.drums) lane.drums = true;
       return lane;
     });
   if (!lanes.length) lanes.push(emptyLane('A'));

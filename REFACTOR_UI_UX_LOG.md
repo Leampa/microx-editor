@@ -226,6 +226,30 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   render → refire → "Maximum update depth exceeded" floods. The churn starved the engine's
   scheduler. Fix: useCallback + content-dedupe inside the functional updater (identical sets
   return prev → bail). Diagnosed via CDP console.error wrapper capturing the dispatch stack.
+- (this batch) DRUM MAP per lane — when the loaded program has OSCILLATOR MODE=Drums
+  (byte 108 bits0-1), the kit number is read from the OSC1 "HI SAMPLE NO." word
+  (byte 134-135, verified against real backup: program "House Kit" → kit 5, etc.).
+  Each lane chip gets a `dr` toggle (disabled when no drum program is loaded);
+  a flagged lane renders the kit's populated keys only, labelled with the real
+  ROM sample names and a colored choke-group tag (EXCLUSIVE GROUP). Kit data was
+  generated into src/core/drumkits.ts from the official Voice Name List (923 drum
+  sample names, pages 36-38) + the per-key layout decoded from a real all-kits
+  dump in captures/ (TABLE 7: 16B name + 128 keys × 32B; hi sample +2/+3,
+  lo +14/+15, exclusive group +28, note-on enable +29 bit2). Regen: tools/gen-drumkits.ts.
+  SeqGrid's register window was refactored to index-based so a custom rowSource
+  (kit rows) shares the same scroll/nav/fit math as the chromatic piano.
+- (this batch) DRUM MAP per lane — when the loaded program has OSCILLATOR MODE=Drums
+  (byte 108 bits0-1), the kit number is read from the OSC1 "HI SAMPLE NO." word
+  (byte 134-135, verified against real backup: program "House Kit" → kit 5, etc.).
+  Each lane chip gets a `dr` toggle (disabled when no drum program is loaded);
+  a flagged lane renders the kit's populated keys only, labelled with the real
+  ROM sample names and a colored choke-group tag (EXCLUSIVE GROUP). Kit data was
+  generated into src/core/drumkits.ts from the official Voice Name List (923 drum
+  sample names, pages 36-38) + the per-key layout decoded from a real all-kits
+  dump in captures/ (TABLE 7: 16B name + 128 keys × 32B; hi sample +2/+3,
+  lo +14/+15, exclusive group +28, note-on enable +29 bit2). Regen: tools/gen-drumkits.ts.
+  SeqGrid's register window was refactored to index-based so a custom rowSource
+  (kit rows) shares the same scroll/nav/fit math as the chromatic piano.
 - (this log update)
 
 ## Next session (cheap model)

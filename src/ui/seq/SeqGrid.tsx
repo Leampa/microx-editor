@@ -9,13 +9,21 @@
  * - edit mode: clicking a filled cell selects it for the edit panel instead of erasing
  * Cells expose note name + velocity in their title; focus + Space/Enter toggles.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SeqPattern } from './types';
 import { addNote, hasNote, notesAt, removeNote } from './types';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (n: number) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
+
+/** custom row list (e.g. a drum kit): only these notes render, with their own
+ *  labels and an optional exclusive-group tag for choke-group tinting */
+export interface SeqRowSource {
+  notes: number[];
+  label: (n: number) => string;
+  grp?: (n: number) => number | null;
+}
 
 export interface SeqGridSelection {
   step: number;
@@ -51,6 +59,9 @@ export interface SeqGridProps {
   onEntryStep?: (step: number) => void;
   /** other lanes shown dimmed behind the active one — context while editing layered parts */
   ghostLanes?: { events: Record<number, { note: number; gate: number; velocity: number }[]>; tint: number }[];
+  /** when set, rows render only the listed notes (e.g. the populated keys of a
+   *  drum kit) with kit labels — the register window scrolls over the list */
+  rowSource?: SeqRowSource | null;
 }
 
 type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | 'marquee' | null;
@@ -71,14 +82,28 @@ export function SeqGrid({
   entryStep = null,
   onEntryStep,
   ghostLanes = [],
+  rowSource = null,
 }: SeqGridProps): ReactNode {
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: SeqGridSelection; b: SeqGridSelection } | null>(null);
 
-  /* ---- register window: a slice of the 0..127 piano, scrolled by the wheel ---- */
-  const clampTop = (t: number, rc: number) => Math.min(Math.max(t, rc - 1), 127);
-  const [topN, setTopN] = useState(topNote);
+  /* ---- register window: a slice of the row list, scrolled by the wheel ----
+   * allRows is descending pitch: the full 0..127 piano in chromatic mode, or the
+   * custom row list (drum kit) in kit mode. The window is INDEX-based so both
+   * cases share the same scroll/nav math. */
+  const srcNotes = rowSource?.notes;
+  const allRows = useMemo(
+    () => (srcNotes ? [...srcNotes].sort((a, b) => b - a) : Array.from({ length: 128 }, (_, i) => 127 - i)),
+    [srcNotes],
+  );
+  const rowCountTotal = allRows.length;
+  const noteIdx = useMemo(() => new Map(allRows.map((n, i) => [n, i])), [allRows]);
+  const clampTop = useCallback((t: number) => Math.min(Math.max(t, 0), Math.max(0, rowCountTotal - 1)), [rowCountTotal]);
+  const [topIdx, setTopIdx] = useState(() => {
+    const i = allRows.indexOf(topNote);
+    return i >= 0 ? i : 0;
+  });
   const viewRef = useRef<HTMLDivElement>(null);
   const [viewH, setViewH] = useState(0);
   useEffect(() => {
@@ -90,8 +115,11 @@ export function SeqGrid({
     return () => ro.disconnect();
   }, []);
   const visRows = viewH > 0 ? Math.max(8, Math.min(96, Math.floor((viewH - 22) / rowHeight))) : rowCount;
-  useEffect(() => { setTopN((t) => clampTop(t, visRows)); }, [visRows]);
-  const top = clampTop(topN, visRows);
+  useEffect(() => { setTopIdx((t) => clampTop(t)); }, [clampTop, visRows]);
+  const top = clampTop(topIdx);
+
+  // switching to a kit (or back) jumps the window to the top of the row list
+  useEffect(() => { setTopIdx(0); }, [srcNotes]);
 
   // wheel inside the map = scroll the register window (plain vertical wheel only —
   // horizontal/trackpad-x and browser-zoom chords pass through untouched)
@@ -103,37 +131,42 @@ export function SeqGrid({
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
       const mag = Math.max(1, Math.min(12, Math.round(Math.abs(e.deltaY) / 24)));
-      setTopN((t) => t - Math.sign(e.deltaY) * mag);
+      setTopIdx((t) => clampTop(t + Math.sign(e.deltaY) * mag));
     };
     el.addEventListener('wheel', h, { passive: false });
     return () => el.removeEventListener('wheel', h);
-  }, []);
+  }, [clampTop]);
 
   // when every note sits outside the window (lane switch, loaded slot), recenter on the content
   const contentCenter = useCallback((): { lo: number; hi: number } | null => {
-    let lo = 127, hi = 0, n = 0;
+    let lo = rowCountTotal, hi = -1, n = 0;
     const scan = (ev: Record<number, { note: number }[]>) => {
-      for (const list of Object.values(ev)) for (const x of list) { if (x.note < lo) lo = x.note; if (x.note > hi) hi = x.note; n++; }
+      for (const list of Object.values(ev)) for (const x of list) {
+        const i = noteIdx.get(x.note);
+        if (i == null) continue; // content note not renderable in this row set
+        if (i < lo) lo = i;
+        if (i > hi) hi = i;
+        n++;
+      }
     };
     scan(pattern.events);
     for (const gl of ghostLanes) scan(gl.events);
     return n ? { lo, hi } : null;
-  }, [pattern.events, ghostLanes]);
+  }, [pattern.events, ghostLanes, noteIdx, rowCountTotal]);
   useEffect(() => {
     const c = contentCenter();
     if (!c) return;
-    setTopN((t) => {
-      const tt = clampTop(t, visRows);
-      if (c.hi >= tt - visRows + 1 && c.lo <= tt) return tt; // something already visible — don't steal the view
-      return clampTop(Math.round((c.hi + c.lo) / 2 + visRows / 2), visRows);
+    setTopIdx((t) => {
+      const tt = clampTop(t);
+      if (c.hi <= tt + visRows - 1 && c.lo >= tt) return tt; // something already visible — don't steal the view
+      return clampTop(Math.round((c.hi + c.lo) / 2 - visRows / 2));
     });
-  }, [contentCenter, visRows]);
+  }, [contentCenter, visRows, clampTop]);
 
   const navJump = (e: React.MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const frac = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
-    const note = 127 - frac * 127;
-    setTopN(clampTop(Math.round(note + visRows / 2), visRows));
+    setTopIdx(clampTop(Math.round(frac * rowCountTotal - visRows / 2)));
   };
 
   const apply = useCallback((step: number, note: number) => {
@@ -232,7 +265,7 @@ export function SeqGrid({
     setMarquee(null);
   };
 
-  const rows = Array.from({ length: visRows }, (_, i) => top - i).filter((n) => n >= 0);
+  const rows = allRows.slice(top, top + visRows);
   const steps = Array.from({ length: pattern.length }, (_, i) => i);
   const playStep = playhead == null ? -1 : Math.floor(playhead) % pattern.length;
 
@@ -252,7 +285,7 @@ export function SeqGrid({
   return (
     <div className="seq-grid-wrap">
       <div className="seq-grid-view" ref={viewRef}>
-      <div className={`seq-grid${mode === 'edit' ? ' seq-edit' : ''}`} style={{ '--seq-step-w': `${stepWidth}px`, '--seq-row-h': `${rowHeight}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
+      <div className={`seq-grid${mode === 'edit' ? ' seq-edit' : ''}${rowSource ? ' seq-drums' : ''}`} style={{ '--seq-step-w': `${stepWidth}px`, '--seq-row-h': `${rowHeight}px` } as React.CSSProperties} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
         {/* header row: step numbers with beat accents */}
         <div className="seq-row seq-head">
           <span className="seq-rowlabel" />
@@ -280,9 +313,13 @@ export function SeqGrid({
               if (over > 0) wrapped.push({ len: Math.min(over, pattern.length), velocity: n.velocity });
             }
           }
+          const grp = rowSource?.grp?.(note) ?? 0;
           return (
             <div key={note} className={`seq-row${black ? ' seq-blackrow' : ''}`}>
-              <span className="seq-rowlabel">{noteName(note)}</span>
+              <span className="seq-rowlabel" title={rowSource ? `${noteName(note)}${grp ? ` · choke group ${grp}` : ''}` : undefined}>
+                {grp ? <i className="seq-grptag" style={{ background: `hsl(${(grp * 47) % 360} 70% 45%)` }}>{grp}</i> : null}
+                {rowSource ? rowSource.label(note) : noteName(note)}
+              </span>
               {steps.map((step) => {
                 const n = notesAt(pattern, step).find((x) => x.note === note);
                 const editing = velEdit && velEdit.step === step && velEdit.note === note;
@@ -326,7 +363,7 @@ export function SeqGrid({
       </div>
       <div className="seq-gridnav" title="register view — click to jump; the wheel scrolls the map">
         <div className="seq-navtrack" onClick={navJump}>
-          <div className="seq-navthumb" style={{ top: `${((127 - top) / 127) * 100}%`, height: `${Math.min(100, (visRows / 128) * 100)}%` }} />
+          <div className="seq-navthumb" style={{ top: `${(top / Math.max(1, rowCountTotal)) * 100}%`, height: `${Math.min(100, (visRows / Math.max(1, rowCountTotal)) * 100)}%` }} />
         </div>
         <button
           type="button"
@@ -334,7 +371,7 @@ export function SeqGrid({
           title="center the view on the notes"
           onClick={() => {
             const c = contentCenter();
-            if (c) setTopN(clampTop(Math.round((c.hi + c.lo) / 2 + visRows / 2), visRows));
+            if (c) setTopIdx(clampTop(Math.round((c.hi + c.lo) / 2 - visRows / 2)));
           }}
         >⌖</button>
       </div>
