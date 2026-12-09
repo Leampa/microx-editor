@@ -360,3 +360,19 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
   nothing transmits (func 41 needs PROG EDIT; the buffer isn't audible anyway).
   Notice + button titles now say so explicitly; real sound changes need PROG
   EDIT + Write (flash write remains out of scope on purpose).
+
+## Session 2026-12-09 (scroll fix round 2)
+
+- Scroll still snapped back after the kit-identity fix: the real culprit was
+  SeqGrid's contentCenter effect depending on the ghostLanes prop, which
+  StepSequencer rebuilt as a fresh array every render. Every playhead repaint
+  refired it, re-centering whenever the window held no note rows (could not
+  reach empty kit regions). ghostRows is now memoized on [song.lanes, laneIdx,
+  anySolo]; the effect only runs on actual content/lane/kit changes.
+- Researched arp->drums: microX arp patterns are real step sequencers
+  (TABLE 8: Preset 0-4 + U000-U250 editable; 48 steps x 12 tones with
+  PITCH OFFSET/GATE/VELOCITY/FLAM/tone-enable bits; TONE MODE=Fixed Note maps
+  tones to absolute notes = a drum grid). Dumps via func 0x10/0x69, edits via
+  func 0x6D; combi-level arp A/B assign + pattern/tempo params live in
+  TABLE 5 (08-0B,xx) and combi TABLE 2 ~offset 96+. Viable future features:
+  combi arp control panel + arp pattern editor (seq-style grid).
