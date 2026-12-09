@@ -261,6 +261,16 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   (512 + 128 GM). Drum programs sit mostly at index%16==4 (A-004 "Hard Style
   Kit" kit=6, A-148 "Standard Kit 1" kit=0). "Studio Stage EP" = A-001 Single —
   the user's piano→drums wheel observation is just adjacent program slots.
+- (this batch) BUGFIX — patch change bounce ("plays 1s then returns to previous patch").
+  Root cause VERIFIED on hardware with sxprobe/midimsg: while parked in PROG EDIT
+  (the app's resting state for live sync), the microX discards Program Change
+  entirely — MODE & STATE doesn't even update its program field, the buffer never
+  reloads, the panel's audition just reverts. Fix in `refreshEditor(reselectPc)`:
+  on an incoming panel PC the app now drops the synth to PROG PLAY (ensureMode
+  w/ retry), re-drives bank select (CC0/CC32 tracked in the monitor) + the PC it
+  saw, waits, then reads the buffer and re-enters PROG EDIT as before. Verified:
+  ProgEdit + PC ignored → play + resend lands "Vibraphone" in buffer + state.
+  Manual refresh button unchanged (no reselect arg).
 - (this log update)
 
 ## Next session (cheap model)

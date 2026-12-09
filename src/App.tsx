@@ -7,7 +7,7 @@ import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync } from './midi/sync';
-import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
+import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import TestPanel from './ui/TestPanel';
 import { Mode } from './core/sysex';
 import ModernWorkspace from './ui/modern/ModernWorkspace';
@@ -23,6 +23,8 @@ import { getPrefs } from './ui/shell/prefs';
 import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
 import './ui/shell/shell.css';
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
   (data.length > max ? ` … (+${data.length - max})` : '');
@@ -37,7 +39,7 @@ export default function App() {
   const linkRef = useRef(new MidiLink());
   const syncUnsubRef = useRef<(() => void) | null>(null);
   const monitorUnsubRef = useRef<(() => void) | null>(null);
-  const refreshRef = useRef<(() => void) | null>(null);
+  const refreshRef = useRef<((pc?: number) => void) | null>(null);
   const backingUpRef = useRef(false);
   const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dQueueRef = useRef(new Map<string, { pattern: number; update: ArpParamUpdate }>());
@@ -68,6 +70,8 @@ export default function App() {
   const [noteOnEvents, setNoteOnEvents] = useState<{ id: number; note: number; velocity: number; channel: number; at: number; perfAt: number }[]>([]);
   const [noteOffEvents, setNoteOffEvents] = useState<{ id: number; note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
+  const pendingPcRef = useRef<number | null>(null);
+  const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
   const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
   const [connectError, setConnectError] = useState<ConnectError | null>(null);
@@ -173,6 +177,8 @@ export default function App() {
         // CC6 itself as if it were a musical control.
         if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3) {
           const num = data[1]!, val = data[2]!;
+          if (num === 0) bankSelRef.current.msb = val;
+          if (num === 32) bankSelRef.current.lsb = val;
           let consumedByNrpn = false;
           if (num === 99) nrpnSelRef.current.msb = val;
           else if (num === 98) nrpnSelRef.current.lsb = val;
@@ -190,10 +196,11 @@ export default function App() {
         // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
         // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
         if ((data[0]! & 0xf0) === 0xc0) {
+          pendingPcRef.current = data[1]!;
           if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
           pcTimerRef.current = setTimeout(() => {
             say('program changed from the panel — re-reading the edit buffer', 'info');
-            refreshRef.current?.();
+            refreshRef.current?.(pendingPcRef.current ?? undefined);
           }, 700);
         }
       });
@@ -330,11 +337,25 @@ export default function App() {
   };
 
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
-  const refreshEditor = async () => {
+  const refreshEditor = async (reselectPc?: number) => {
     if (!identity) return;
     setBusy(true);
     try {
-      const reply = await requestReply(link, req.currentProgram(identity.channel), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const ch = identity.channel;
+      if (reselectPc != null) {
+        // The microX discards Program Change while parked in PROG EDIT (verified: MODE &
+        // STATE never even updates the program field — the panel audition just reverts to
+        // the buffer). Drop to PLAY and re-drive bank select + PC so the panel's selection
+        // actually lands, then read the buffer and re-enter EDIT below.
+        // ACK alone is not proof the panel left EDIT — verify via ensureMode's retry loop.
+        const toPlay = await ensureMode(link, ch, Mode.ProgPlay, { attempts: 2, timeoutMs: 700 });
+        const { msb, lsb } = bankSelRef.current;
+        if (msb != null) link.send(new Uint8Array([0xb0 | ch, 0x00, msb]));
+        if (lsb != null) link.send(new Uint8Array([0xb0 | ch, 0x20, lsb]));
+        link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
+        await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
+      }
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
@@ -704,7 +725,7 @@ export default function App() {
   };
 
   useEffect(() => () => link.close(), [link]);
-  useEffect(() => { refreshRef.current = () => { void refreshEditor(); }; });
+  useEffect(() => { refreshRef.current = (pc?: number) => { void refreshEditor(pc); }; });
   useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
 
   // blind-unit lifeline: poll the real device mode every few seconds and show it —
