@@ -313,3 +313,15 @@
 .combi-msbtn-solo-on {
   color: #1a1a1a; background: #e8b400; border-color: #e8b400;
 }
+
+/* master volume — panel-style big rotary with radial tick ring */
+.mvol-root { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0 6px; }
+.mvol-knobwrap { position: relative; display: inline-flex; padding: 12px; }
+.mvol-ticks { position: absolute; inset: 0; pointer-events: none; }
+.mvol-tick {
+  position: absolute; left: 50%; top: 50%;
+  width: 2px; height: 7px; margin: -3.5px 0 0 -1px;
+  background: color-mix(in srgb, var(--dim) 70%, transparent);
+  border-radius: 1px;
+}
+.mvol-note { font-size: 10px; letter-spacing: .04em; }
