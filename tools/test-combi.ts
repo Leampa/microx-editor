@@ -6,9 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { parseDump, splitSyx, Fn, Mode } from '../src/core/sysex';
 import {
-  applyCombiArpParam, applyTimbreParam, arpAssignLabel, arpGateLabel, arpVelocityLabel,
+  applyCombiArpParam, applyTimbreEditParam, applyTimbreParam, arpAssignLabel, arpGateLabel, arpVelocityLabel,
   bankProgramValue, bendRangeLabel, combiArp, combiArpGroupFromId, combiArpParamChange,
-  combiTimbreParamChange, combiTimbres, CombiArpCommonSub, CombiArpUnitSub,
+  combiTimbreParamChange, combiTimbres, CombiArpCommonSub, CombiArpUnitSub, CombiTimbreEditSub,
   keyZoneLabel, panLabel, programBankLabel, readTimbre, timbreChannelLabel, timbreEffectiveChannel,
   timbreProgramRef, transposeLabel, velZoneLabel, COMBI_SIZE,
 } from '../src/core/combi';
@@ -128,6 +128,33 @@ function check(name: string, cond: boolean, detail = '') {
   try { bankProgramValue(6, 0); } catch { threw = true; }
   check('g(d) bank not encodable in n,00', threw);
   check('key/vel zone labels', keyZoneLabel({ keyBottom: 0, keyTop: 59 }) === 'C-1-B3', velZoneLabel({ velBottom: 1, velTop: 127 }) === '1-127');
+}
+
+// -- COMBI EDIT timbre params (TABLE 2 subs 04+) ---------------------------------
+{
+  console.log('timbre edit params');
+  const data = new Uint8Array(COMBI_SIZE);
+  data[128 + 2] = 0xa0; // T1 status bits preset, channel 0
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.channel, 0x10);
+  const t = readTimbre(data, 0);
+  check('channel write keeps status bits', t.channel === 0x10 && t.status === 5);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.transpose, -12);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.detune, -350);
+  const t2 = readTimbre(data, 0);
+  check('transpose/detune write (signed)', t2.transpose === -12 && t2.detune === -350, `${t2.transpose} ${t2.detune}`);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.keyTop, 96);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.keyBottom, 36);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.velBottom, 40);
+  const t3 = readTimbre(data, 0);
+  check('zone writes', t3.keyTop === 96 && t3.keyBottom === 36 && t3.velBottom === 40);
+  applyTimbreEditParam(data, 0, CombiTimbreEditSub.arpAssign, 2);
+  check('arp assign write (bits 4-5 of +19)', readTimbre(data, 0).arpAssign === 2);
+  let threw = false;
+  try { applyTimbreEditParam(data, 0, CombiTimbreEditSub.channel, 17); } catch { threw = true; }
+  check('channel 17 rejected', threw);
+  threw = false;
+  try { applyTimbreEditParam(data, 0, CombiTimbreEditSub.transpose, 30); } catch { threw = true; }
+  check('transpose 30 rejected', threw);
 }
 
 // -- func 41 framing -----------------------------------------------------------

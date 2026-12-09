@@ -11,8 +11,8 @@ import type { Library } from '../../core/library';
 import { slotLabelOf } from '../../core/library';
 import {
   arpAssignLabel, arpGateLabel, arpVelocityLabel, bankProgramValue, combiArp,
-  combiTimbres, CombiArpCommonSub, CombiArpUnitSub, CombiTimbreSub,
-  ARP_OCTAVE_LABELS, ARP_RESOLUTION_LABELS, keyZoneLabel, panLabel,
+  combiTimbres, CombiArpCommonSub, CombiArpUnitSub, CombiTimbreEditSub, CombiTimbreSub,
+  ARP_OCTAVE_LABELS, ARP_RESOLUTION_LABELS, keyZoneLabel, noteName, panLabel,
   timbreChannelLabel, timbreProgramRef, transposeLabel, velZoneLabel, TIMBRE_STATUS,
   type CombiArpGroup, type CombiArpUnit,
 } from '../../core/combi';
@@ -24,6 +24,8 @@ export interface CombiModuleProps {
   library: Library | null;
   /** true when the synth is confirmed in COMBI PLAY/EDIT — edits transmit as func 41 */
   live: boolean;
+  /** true when the synth is confirmed in COMBI EDIT — unlocks channel/transpose/zones/arp-assign (TABLE 2 subs) */
+  editLive?: boolean;
   onTimbreEdit?: (timbre: number, sub: number, value: number) => void;
   onArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   onOpenProgram?: (p: Patch) => void;
@@ -33,7 +35,7 @@ export interface CombiModuleProps {
 
 const BANKS = 'ABCDE';
 
-export default function CombiModule({ combi, library, live, onTimbreEdit, onArpEdit, onOpenProgram, onOpenArp }: CombiModuleProps) {
+export default function CombiModule({ combi, library, live, editLive, onTimbreEdit, onArpEdit, onOpenProgram, onOpenArp }: CombiModuleProps) {
   const timbres = useMemo(() => (combi ? combiTimbres(combi.data) : []), [combi]);
   const arp = useMemo(() => (combi ? combiArp(combi.data) : null), [combi]);
   const programs = useMemo(
@@ -47,6 +49,7 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
   const programAt = (bank: number, no: number) =>
     bank <= 4 ? programs.find((p) => p.index === bank * 128 + no) : undefined;
   const editable = live && !!onTimbreEdit;
+  const editEditable = !!editLive && !!onTimbreEdit;
   const arpEditable = live && !!onArpEdit;
 
   if (!combi) {
@@ -102,7 +105,14 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
                     </span>
                   )}
                 </td>
-                <td className="dim">{timbreChannelLabel(t.channel)}</td>
+                <td className="dim">
+                  {editEditable ? (
+                    <select value={t.channel} onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.channel, Number(e.target.value))}>
+                      {Array.from({ length: 16 }, (_, c) => <option key={c} value={c}>{c + 1}</option>)}
+                      <option value={16}>Gbl</option>
+                    </select>
+                  ) : timbreChannelLabel(t.channel)}
+                </td>
                 <td>
                   {editable ? (
                     <select value={t.status} onChange={(e) => onTimbreEdit!(i, CombiTimbreSub.status, Number(e.target.value))}>
@@ -126,10 +136,42 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
                     </span>
                   ) : panLabel(t.pan)}
                 </td>
-                <td className={t.arpAssign ? 'combi-arpassign' : 'dim'} title="arpeggiator assignment (COMBI EDIT param — read-only)">{arpAssignLabel(t.arpAssign)}</td>
-                <td className="dim">{transposeLabel(t.transpose)}</td>
-                <td className="dim">{keyZoneLabel(t)}</td>
-                <td className="dim">{velZoneLabel(t)}</td>
+                <td className={t.arpAssign ? 'combi-arpassign' : 'dim'} title="arpeggiator assignment (COMBI EDIT param n,27)">
+                  {editEditable ? (
+                    <select value={t.arpAssign} onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.arpAssign, Number(e.target.value))}>
+                      <option value={0}>—</option><option value={1}>A</option><option value={2}>B</option>
+                    </select>
+                  ) : arpAssignLabel(t.arpAssign)}
+                </td>
+                <td className="dim">
+                  {editEditable ? (
+                    <select value={t.transpose} onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.transpose, Number(e.target.value))}>
+                      {Array.from({ length: 49 }, (_, k) => k - 24).map((v) => <option key={v} value={v}>{v > 0 ? `+${v}` : v}</option>)}
+                    </select>
+                  ) : transposeLabel(t.transpose)}
+                </td>
+                <td className="dim">
+                  {editEditable ? (
+                    <span className="combi-zoneedit">
+                      <select value={t.keyBottom} title="key zone bottom" onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.keyBottom, Number(e.target.value))}>
+                        {Array.from({ length: 128 }, (_, n) => <option key={n} value={n}>{noteName(n)}</option>)}
+                      </select>
+                      <select value={t.keyTop} title="key zone top" onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.keyTop, Number(e.target.value))}>
+                        {Array.from({ length: 128 }, (_, n) => <option key={n} value={n}>{noteName(n)}</option>)}
+                      </select>
+                    </span>
+                  ) : keyZoneLabel(t)}
+                </td>
+                <td className="dim">
+                  {editEditable ? (
+                    <span className="combi-zoneedit">
+                      <input type="number" min={1} max={127} value={t.velBottom} title="vel zone bottom"
+                        onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.velBottom, Number(e.target.value))} />
+                      <input type="number" min={1} max={127} value={t.velTop} title="vel zone top"
+                        onChange={(e) => onTimbreEdit!(i, CombiTimbreEditSub.velTop, Number(e.target.value))} />
+                    </span>
+                  ) : velZoneLabel(t)}
+                </td>
                 <td>
                   {prog && onOpenProgram && (
                     <button
@@ -147,7 +189,9 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
       </table>
       <p className="dim combi-foot">
         ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear; arp = arpeggiator assignment.
-        Channel, zones, transpose, sends and arp assign need COMBI EDIT parameters — read-only until verified on hardware.
+        {editLive
+          ? 'COMBI EDIT — channel, zones, transpose and arp assign transmit (func 41, TABLE 2 ids 1-8; unverified on hardware).'
+          : 'Channel, zones, transpose and arp assign become editable in COMBI EDIT mode (program/pan/volume/status work in both combi modes).'}
       </p>
       {arp && (
         <div className="combi-arp">
@@ -160,12 +204,7 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
               title="arpeggiator on/off (func 41 · 08,01)"
               onClick={() => onArpEdit!('common', CombiArpCommonSub.sw, arp.sw ? 0 : 1)}
             >{arp.sw ? 'on' : 'off'}</button>
-            <label className="combi-slider" title="arpeggiator tempo BPM">
-              <span className="combi-val">tempo</span>
-              <input type="range" min={40} max={240} value={arp.tempo} disabled={!arpEditable}
-                onChange={(e) => onArpEdit!('common', CombiArpCommonSub.tempo, Number(e.target.value))} />
-              <span className="combi-val">{arp.tempo}</span>
-            </label>
+            {/* knob order matches the panel's realtime controls: GATE, VELOCITY, LENGTH, TEMPO */}
             {([
               ['gate', CombiArpCommonSub.gateCtl, arp.gateCtl],
               ['vel', CombiArpCommonSub.velCtl, arp.velCtl],
@@ -178,6 +217,12 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onArpE
                 <span className="combi-val">{v > 0 ? `+${v}` : v}</span>
               </label>
             ))}
+            <label className="combi-slider" title="arpeggiator tempo BPM">
+              <span className="combi-val">tempo</span>
+              <input type="range" min={40} max={240} value={arp.tempo} disabled={!arpEditable}
+                onChange={(e) => onArpEdit!('common', CombiArpCommonSub.tempo, Number(e.target.value))} />
+              <span className="combi-val">{arp.tempo}</span>
+            </label>
           </div>
           <div className="combi-arp-units">
             <ArpUnitCard unit="a" u={arp.a} run={arp.runA} assigned={timbres.filter((t) => t.arpAssign === 1).map((t) => `T${t.index + 1}`)}
@@ -246,23 +291,23 @@ function ArpUnitCard({ unit, u, run, assigned, editable, onEdit, onRun, arpPatch
             >grid</button>
           )}
         </label>
-        <label className="combi-arprow">
-          <span>res</span>
-          {editable ? (
-            <select value={u.resolution} onChange={(e) => onEdit!(unit, CombiArpUnitSub.resolution, Number(e.target.value))}>
-              {ARP_RESOLUTION_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          ) : ARP_RESOLUTION_LABELS[u.resolution] ?? u.resolution}
-        </label>
-        <label className="combi-arprow">
-          <span>oct</span>
-          {editable ? (
-            <select value={u.octave} onChange={(e) => onEdit!(unit, CombiArpUnitSub.octave, Number(e.target.value))}>
-              {ARP_OCTAVE_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          ) : ARP_OCTAVE_LABELS[u.octave] ?? u.octave}
-        </label>
-        <div className="combi-arpflags">
+        <div className="combi-arprow combi-arpcompact">
+          <label>
+            <span>res</span>
+            {editable ? (
+              <select value={u.resolution} onChange={(e) => onEdit!(unit, CombiArpUnitSub.resolution, Number(e.target.value))}>
+                {ARP_RESOLUTION_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            ) : <span>{ARP_RESOLUTION_LABELS[u.resolution] ?? u.resolution}</span>}
+          </label>
+          <label>
+            <span>oct</span>
+            {editable ? (
+              <select value={u.octave} onChange={(e) => onEdit!(unit, CombiArpUnitSub.octave, Number(e.target.value))}>
+                {ARP_OCTAVE_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            ) : <span>{ARP_OCTAVE_LABELS[u.octave] ?? u.octave}</span>}
+          </label>
           {([
             ['sort', CombiArpUnitSub.sort, u.sort, 'SORT: input notes ascending by pitch'],
             ['latch', CombiArpUnitSub.latch, u.latch, 'LATCH: keep arpeggiating after keys are released'],

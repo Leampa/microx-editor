@@ -46,6 +46,8 @@ export interface SettingsDeviceProps {
   onEditProgram: () => void;
   canRefresh: boolean;
   onRefresh: () => void;
+  /** session activity log (TX/RX/infos) — consultable here instead of the main view */
+  log?: { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx' | 'rx' }[];
 }
 
 export interface SettingsBackupProps {
@@ -302,6 +304,14 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
         <button type="button" disabled={device.busy || !device.canEditProgram} onClick={device.onEditProgram}>Edit current program</button>
         <button type="button" disabled={device.busy || !device.canRefresh} onClick={device.onRefresh}>Refresh from synth</button>
       </div>
+      <div className="set-subhead">Activity log {device.log?.length ? `(${device.log.length})` : ''}</div>
+      {device.log?.length ? (
+        <div className="set-log" role="log">
+          {device.log.map((e, i) => <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>)}
+        </div>
+      ) : (
+        <p className="set-note dim">Nothing logged yet — MIDI traffic, dumps and edits show up here.</p>
+      )}
     </div>
   );
 }

@@ -284,3 +284,12 @@
 .combi-arptoggle:disabled { opacity: 0.35; cursor: default; }
 .combi-arpassign { color: var(--mx-accent); font-weight: 600; }
 .combi-arpinfo { font-size: 8px; }
+
+/* compact arp units + edit-mode zone inputs */
+.combi-arpunit-body { padding: 4px 5px; gap: 3px; }
+.combi-arpcompact { gap: 10px; }
+.combi-arpcompact label { display: inline-flex; align-items: center; gap: 4px; }
+.combi-arpcompact select { max-width: 52px; }
+.combi-zoneedit { display: inline-flex; gap: 2px; }
+.combi-zoneedit select, .combi-zoneedit input { max-width: 58px; font-size: 8px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-table select { font-size: 8px; max-width: 72px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
