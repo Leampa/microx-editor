@@ -417,3 +417,13 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
 - Housekeeping: removed the "live validation / diagnostic test panel" details
   block; the session log moved out of the main view into Settings →
   Device/MIDI ("Activity log" subhead, scrollable).
+
+## Session 2026-12-09 (combi PLAY/EDIT mode hop)
+
+- COMBI EDIT is not a mode button on the microX panel: page 0 of combination
+  mode is PLAY and pages 1+ are EDIT — blind PAGE+ navigation on a dead-screen
+  unit. CombiModule now has a "→ EDIT"/"→ PLAY" button in its header that
+  sends a user-initiated MODE CHANGE (func 4E) verified through MODE & STATE
+  (ensureMode retry loop), then re-reads the combi so the module reflects the
+  edit buffer with TABLE 2 func-41 addressing (ids 1-8). User-initiated only —
+  nothing automatic, respecting the golden rule.
