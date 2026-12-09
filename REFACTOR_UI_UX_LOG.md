@@ -271,6 +271,15 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   saw, waits, then reads the buffer and re-enters PROG EDIT as before. Verified:
   ProgEdit + PC ignored → play + resend lands "Vibraphone" in buffer + state.
   Manual refresh button unchanged (no reselect arg).
+- (this batch) BUGFIX — COMBI button on the panel was dead while USB/app connected.
+  Cause: the PC handler treated EVERY incoming 0xc0 as "program changed" and ran
+  refreshEditor → ensureProgEdit, which yanked the synth back to PROG EDIT ~700ms
+  after the user pressed COMBI (combi selection emits a PC; the synth also emits
+  an unsolicited MODE & STATE on mode change — observed). Fix: the PC-triggered
+  refresh now queries MODE & STATE first; if the synth isn't in a PROG mode it
+  logs "respecting it" and returns without sending anything. Re-drive of the PC
+  only happens when actually in PROG EDIT; in PROG PLAY the PC already committed
+  and we go straight to the buffer re-read.
 - (this log update)
 
 ## Next session (cheap model)
