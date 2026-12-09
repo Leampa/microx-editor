@@ -155,6 +155,17 @@ updater style; closeNote guard evaluated inside the updater). Regression test si
 React's batched-write semantics: three tones in one pass all land. If chords STILL drop
 notes after this, the next suspect is upstream: the arp consuming keys when running/latched.
 
+## Done (multi-lane sequencer, user-requested)
+- SeqSong: shared loop (length/spb/tempo/swing) + up to 8 lanes (A-H): name, mute, solo, per-lane
+  MIDI channel (drives different COMBI timbres), events. mergeSong() folds audible lanes for the engine;
+  per-note ch stamping; engine offs/panic carry channels. Lane bar: select/rename (dbl-click)/mute/solo/
+  channel/duplicate/remove(confirm)/add. Recording + step entry + editing always target the active lane.
+  Ghost notes: other audible lanes render as dashed outlines behind the active lane.
+- Section workflow: solo lanes = intro/A/B/bridge switching; duplicate = fast variations.
+- Persistence: serializeSong v2 (lanes + flags) in autosave, slots, export; parseSong migrates v1 files.
+- Tests: merge/mute/solo/channel stamp/roundtrip/v1 migration — all pass.
+- Verified headless on hardware: lanes A|B|C render, ghosts, mute dim, tempo bound at 120 ⇄arp.
+
 ## Pending (ordered)
 1. P1 — sequencer deep work (see docs/step-sequencer-design.md roadmap v2: gate drag edit, replace mode, undo,
    pattern slots, tap tempo, MIDI clock). SeqGrid paint with real pointer drag needs user testing.
@@ -174,7 +185,8 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
 - `22a7f8a` mIniX Sync P1: layout map, curve widgets, librarian categories, session persistence, joystick, step sequencer foundation
 - `e9baf02` sequencer: tempo sync, metronome, duration capture, sustained-note editing
 - `0c3f17a` sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
-- (this fix) recorder: functional-updater writes — chord tones no longer overwrite each other
+- `c05e85f` recorder: functional-updater writes — chord tones no longer overwrite each other
+- (this batch) multi-lane sequencer: A–H lanes, mute/solo, per-lane channel, ghosts, v2 storage
 - (this log update)
 
 ## Next session (cheap model)

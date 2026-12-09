@@ -42,6 +42,8 @@ export interface SeqGridProps {
   /** step-entry cursor position (step recording) — highlighted column, header click repositions */
   entryStep?: number | null;
   onEntryStep?: (step: number) => void;
+  /** other lanes shown dimmed behind the active one — context while editing layered parts */
+  ghostLanes?: { events: Record<number, { note: number; gate: number; velocity: number }[]>; tint: number }[];
 }
 
 type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | null;
@@ -60,6 +62,7 @@ export function SeqGrid({
   stepWidth = 26,
   entryStep = null,
   onEntryStep,
+  ghostLanes = [],
 }: SeqGridProps): ReactNode {
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
@@ -204,6 +207,11 @@ export function SeqGrid({
                         <span className="seq-vel" style={{ height: `${(w.velocity / 127) * 100}%` }} />
                       </span>
                     ))}
+                    {ghostLanes.map((gl, gi) => {
+                      const g = (gl.events[step] ?? []).find((x) => x.note === note);
+                      if (!g) return null;
+                      return <span key={`g${gi}`} className={`seq-ghost seq-ghost-${gl.tint}`} style={{ width: `${Math.min(Math.max(1, g.gate), pattern.length - step) * stepWidth}px` }} title={`${noteName(note)} · lane ghost`} />;
+                    })}
                   </button>
                 );
               })}

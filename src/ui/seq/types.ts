@@ -17,6 +17,8 @@ export interface SeqNote {
   gate: number;
   /** micro-timing offset in fractions of a step (-0.5..0.5) — reserved for nudge */
   offset?: number;
+  /** per-lane MIDI channel override, stamped at merge time (0..15) — engine falls back to its own channel */
+  ch?: number;
 }
 
 export interface SeqPattern {
@@ -27,6 +29,28 @@ export interface SeqPattern {
   /** step index → notes starting on that step (a step may hold a chord) */
   events: Record<number, SeqNote[]>;
 }
+
+/** one note map inside a song — lanes share length/stepsPerBeat/tempo/swing, play together unless muted */
+export interface SeqLane {
+  name: string;
+  muted?: boolean;
+  solo?: boolean;
+  /** MIDI channel 0..15 override — in COMBI mode each lane can drive a different timbre */
+  ch?: number;
+  /** step index → notes starting on that step */
+  events: Record<number, SeqNote[]>;
+}
+
+/** multi-lane song: the lanes are parallel note maps over one shared loop */
+export interface SeqSong {
+  /** 1..64 steps */
+  length: number;
+  /** steps per beat: 4 = 16ths (default), 2 = 8ths, 8 = 32ths */
+  stepsPerBeat: number;
+  lanes: SeqLane[];
+}
+
+export const SEQ_MAX_LANES = 8;
 
 export interface SeqState {
   pattern: SeqPattern;
@@ -89,6 +113,87 @@ export function parsePattern(json: string): SeqPattern | null {
       stepsPerBeat: raw.stepsPerBeat ?? 4,
       events: (raw.events as SeqPattern['events']) ?? {},
     });
+  } catch {
+    return null;
+  }
+}
+
+/* ---- song (multi-lane) helpers -------------------------------------------------------------- */
+
+export const LANE_NAMES = 'ABCDEFGH';
+
+export function emptyLane(name: string): SeqLane {
+  return { name, events: {} };
+}
+
+export function emptySong(length = 16, stepsPerBeat = 4): SeqSong {
+  return { length, stepsPerBeat, lanes: [emptyLane('A')] };
+}
+
+/** single-lane view used by the editor/grid/recorder — shares the song's loop shape */
+export function lanePattern(song: SeqSong, lane: SeqLane): SeqPattern {
+  return { length: song.length, stepsPerBeat: song.stepsPerBeat, events: lane.events };
+}
+
+/** a lane is audible unless muted — and when any lane is soloed, only solo lanes are */
+export function laneAudible(lane: SeqLane, anySolo: boolean): boolean {
+  if (lane.muted) return false;
+  return anySolo ? !!lane.solo : true;
+}
+
+/** merge the audible lanes into the single pattern the engine plays; lane channels stamp each note */
+export function mergeSong(song: SeqSong): SeqPattern {
+  const anySolo = song.lanes.some((l) => l.solo);
+  const events: Record<number, SeqNote[]> = {};
+  for (const lane of song.lanes) {
+    if (!laneAudible(lane, anySolo)) continue;
+    for (const [k, list] of Object.entries(lane.events)) {
+      const step = Number(k);
+      const stamped = list.map((n) => (lane.ch != null ? { ...n, ch: lane.ch } : n));
+      events[step] = [...(events[step] ?? []), ...stamped];
+    }
+  }
+  return { length: song.length, stepsPerBeat: song.stepsPerBeat, events };
+}
+
+/** normalize a song: loop shape + every lane's events inside it */
+export function normalizeSong(song: SeqSong): SeqSong {
+  const length = Math.min(Math.max(Math.round(song.length) || 16, 1), SEQ_LIMITS.maxSteps);
+  const stepsPerBeat = [1, 2, 4, 8].includes(song.stepsPerBeat) ? song.stepsPerBeat : 4;
+  const lanes = (Array.isArray(song.lanes) ? song.lanes : [])
+    .slice(0, SEQ_MAX_LANES)
+    .map((l, i) => {
+      const lane: SeqLane = {
+        name: typeof l?.name === 'string' && l.name ? l.name : LANE_NAMES[i] ?? `L${i + 1}`,
+        events: normalizePattern({ length, stepsPerBeat, events: (l?.events as SeqPattern['events']) ?? {} }).events,
+      };
+      if (l?.muted) lane.muted = true;
+      if (l?.solo) lane.solo = true;
+      if (l?.ch != null && l.ch >= 0 && l.ch <= 15) lane.ch = l.ch;
+      return lane;
+    });
+  if (!lanes.length) lanes.push(emptyLane('A'));
+  return { length, stepsPerBeat, lanes };
+}
+
+/** song file format v2; parseSong also reads v1 single-map files (they become lane A) */
+export function serializeSong(song: SeqSong): string {
+  const s = normalizeSong(song);
+  return JSON.stringify({ v: 2, length: s.length, stepsPerBeat: s.stepsPerBeat, lanes: s.lanes });
+}
+
+export function parseSong(json: string): SeqSong | null {
+  try {
+    const raw = JSON.parse(json) as { v?: number; length?: number; stepsPerBeat?: number; lanes?: SeqLane[]; events?: SeqPattern['events'] };
+    if (typeof raw !== 'object' || raw === null || typeof raw.length !== 'number') return null;
+    if (Array.isArray(raw.lanes)) {
+      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, lanes: raw.lanes });
+    }
+    if (raw.events && typeof raw.events === 'object') {
+      // v1 single-map migration
+      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, lanes: [{ name: 'A', events: raw.events }] });
+    }
+    return null;
   } catch {
     return null;
   }
