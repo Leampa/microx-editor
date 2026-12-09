@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, type SeqPattern } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, chainBlockPattern, type SeqPattern, type SeqSong } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -321,6 +321,33 @@ console.log('recorder durations');
     migrated?.lanes.length === 1 && migrated.lanes[0]!.name === 'A' && (migrated.lanes[0]!.events[2]?.[0]?.note === 62));
 }
 
+
+// ---- song-mode chain: multi-lane steps -------------------------------------------------------
+{
+  console.log('multi-lane chain steps');
+  const song: SeqSong = {
+    length: 8, stepsPerBeat: 4,
+    lanes: [
+      { name: 'A', events: { 0: [{ note: 60, velocity: 100, gate: 1 }] } },
+      { name: 'B', ch: 6, events: { 0: [{ note: 64, velocity: 90, gate: 1 }] } },
+      { name: 'C', muted: true, events: { 2: [{ note: 67, velocity: 80, gate: 1 }] } },
+    ],
+    mode: 'song',
+    chain: [{ lanes: [0], repeats: 1 }, { lanes: [1, 2], repeats: 2 }],
+  };
+  const step1 = chainBlockPattern(song, song.chain![1]!);
+  check('multi-lane step merges its lanes — mute ignored in song mode',
+    step1.events[0]!.length === 1 && step1.events[2]!.length === 1);
+  check('per-lane channel survives inside a merged step',
+    step1.events[0]![0]!.ch === 6);
+  const round = parseSong(serializeSong(song));
+  check('multi-lane chain survives serialization',
+    round?.chain?.[1]?.lanes.join(',') === '1,2' && round.chain[1]!.repeats === 2);
+  // v2 single-lane file migrates its blocks to lane sets
+  const old = JSON.stringify({ v: 2, length: 8, stepsPerBeat: 4, lanes: [{ name: 'A', events: {} }, { name: 'B', events: {} }], mode: 'song', chain: [{ lane: 1, repeats: 3 }] });
+  const mig = parseSong(old);
+  check('old {lane} blocks migrate to {lanes:[...]}', mig?.chain?.[0]?.lanes.join() === '1' && mig.chain[0]!.repeats === 3);
+}
 
 // ---- song-mode chain positions ---------------------------------------------------------------
 {

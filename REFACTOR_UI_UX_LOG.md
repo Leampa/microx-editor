@@ -200,7 +200,13 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
 - `0c3f17a` sequencer round 2: click beats/volume, step entry, rec robustness, wrap tails, slots; favorites + profile; rail fix
 - `c05e85f` recorder: functional-updater writes — chord tones no longer overwrite each other
 - `e57d676` multi-lane sequencer: A–H lanes, mute/solo, per-lane channel, ghosts, v2 storage
-- (this batch) song-mode chain + multi-select marquee editing
+- `b60027f` song-mode chain (blocks lane×repeats, live highlight) + multi-select marquee editing
+- (this batch) multi-lane chain steps: a song step can hold a SET of lanes playing together
+  (e.g. step 2 = B+C ×2). SeqChainBlock is now {lanes:number[], repeats:number} — repeats
+  belong to the step. Old {lane,repeats} files auto-migrate. Chain strip renders stacked lane
+  names; click a name to remove it from the step; lane chips are draggable — drop on a block
+  to add it to that step, drop on the 'drop lane' zone to append a new step. Engine merges the
+  step's lanes via chainBlockPattern (mute/solo still ignored in song mode). Tests updated.
 - (this log update)
 
 ## Next session (cheap model)
