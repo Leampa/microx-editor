@@ -50,6 +50,9 @@ export interface ModuleGridProps {
 interface Layout {
   order: string[];
   hidden: string[];
+  /** per-module column span override: 1 = one column, 2 = two columns, 3 = full row.
+   *  Absent = the module def's own `wide` flag decides (wide → full, else 1). */
+  spans?: Record<string, number>;
 }
 
 const VERSION = 1;
@@ -63,7 +66,15 @@ function loadLayout(storageKey: string): Layout | null {
     const p = parsed as Record<string, unknown>;
     const order = Array.isArray(p.order) ? p.order.filter((x): x is string => typeof x === 'string') : [];
     const hidden = Array.isArray(p.hidden) ? p.hidden.filter((x): x is string => typeof x === 'string') : [];
-    return { order, hidden };
+    let spans: Record<string, number> | undefined;
+    if (typeof p.spans === 'object' && p.spans !== null) {
+      spans = {};
+      for (const [k, v] of Object.entries(p.spans as Record<string, unknown>)) {
+        if (typeof v === 'number' && v >= 1 && v <= 3) spans[k] = Math.round(v);
+      }
+      if (Object.keys(spans).length === 0) spans = undefined;
+    }
+    return { order, hidden, spans };
   } catch {
     return null;
   }
@@ -111,7 +122,16 @@ export function reconcileLayout(saved: Layout | null, refs: readonly LayoutModul
     // layout is stored, the user's explicit hidden list is the whole truth.
     for (const id of ids) if (defaultHidden.has(id)) hidden.push(id);
   }
-  return { order, hidden };
+  let spans: Record<string, number> | undefined;
+  if (saved?.spans) {
+    for (const [id, span] of Object.entries(saved.spans)) {
+      if (known.has(id)) {
+        if (!spans) spans = {};
+        spans[id] = span;
+      }
+    }
+  }
+  return { order, hidden, spans };
 }
 
 function sameOrder(a: string[], b: string[]): boolean {
@@ -155,7 +175,22 @@ export function setModuleHidden(storageKey: string, id: string, hidden: boolean,
   const hiddenList = hidden
     ? [...new Set([...raw.hidden, id])]
     : raw.hidden.filter((x) => x !== id);
-  writeLayout(storageKey, { order: raw.order, hidden: hiddenList });
+  writeLayout(storageKey, { order: raw.order, hidden: hiddenList, spans: raw.spans });
+}
+
+/** Override one module's column span (1 = column, 2 = two columns, 3 = full row).
+ *  Pass 0/undefined-ish values as `null` to clear the override and fall back
+ *  to the module def's own `wide` flag. */
+export function setModuleSpan(storageKey: string, id: string, span: number | null, refs?: readonly LayoutModuleRef[]): void {
+  const raw = loadLayout(storageKey) ?? (refs ? reconcileLayout(null, refs) : { order: [], hidden: [] });
+  const spans = { ...(raw.spans ?? {}) };
+  if (span === null) delete spans[id];
+  else spans[id] = Math.min(3, Math.max(1, Math.round(span)));
+  writeLayout(storageKey, {
+    order: raw.order,
+    hidden: raw.hidden,
+    spans: Object.keys(spans).length > 0 ? spans : undefined,
+  });
 }
 
 /** Move a module one position earlier/later in a stored layout. */
@@ -167,14 +202,14 @@ export function moveModule(storageKey: string, ids: readonly LayoutModuleRef[], 
   const order = [...current.order];
   order.splice(idx, 1);
   order.splice(target, 0, id);
-  writeLayout(storageKey, { order, hidden: current.hidden });
+  writeLayout(storageKey, { order, hidden: current.hidden, spans: current.spans });
 }
 
 /** Move `dragId` directly before/after `targetId` in a stored layout. */
 export function moveModuleRelative(storageKey: string, ids: readonly LayoutModuleRef[], dragId: string, targetId: string, before: boolean): void {
   const current = reconcileLayout(loadLayout(storageKey), ids);
   const next = moveRelative(current.order, dragId, targetId, before);
-  if (!sameOrder(next, current.order)) writeLayout(storageKey, { order: next, hidden: current.hidden });
+  if (!sameOrder(next, current.order)) writeLayout(storageKey, { order: next, hidden: current.hidden, spans: current.spans });
 }
 
 /** Reset a stored layout to the default order with nothing hidden. */
@@ -222,6 +257,13 @@ function insertionBefore(x: number, y: number, rect: DOMRect): boolean {
   const sameRow = Math.abs(y - midY) < rect.height / 2;
   if (sameRow) return x < midX;
   return y < midY;
+}
+
+function spanClass(wide: boolean, override: number | undefined): string {
+  const span = override ?? (wide ? 3 : 1);
+  if (span >= 3) return ' mx-grid-cell-wide';
+  if (span === 2) return ' mx-grid-cell-span2';
+  return '';
 }
 
 export function ModuleGrid({
@@ -272,7 +314,7 @@ export function ModuleGrid({
     const order = [...current.order];
     order.splice(idx, 1);
     order.splice(target, 0, id);
-    commit({ order, hidden: current.hidden });
+    commit({ order, hidden: current.hidden, spans: current.spans });
     // the moved grip keeps focus because React reuses the keyed DOM node
     announceMove(id, order);
   };
@@ -282,7 +324,7 @@ export function ModuleGrid({
     const current = layoutRef.current;
     const next = moveRelative(current.order, dragId, targetId, before);
     if (!sameOrder(next, current.order)) {
-      writeLayout(storageKey, { order: next, hidden: current.hidden });
+      writeLayout(storageKey, { order: next, hidden: current.hidden, spans: current.spans });
     }
   };
 
@@ -359,7 +401,7 @@ export function ModuleGrid({
               return (
                 <div
                   key={id}
-                  className={`mx-grid-cell${mod.wide ? ' mx-grid-cell-wide' : ''}${dragId === id ? ' mx-grid-cell-dragging' : ''}${dropClass}`}
+                  className={`mx-grid-cell${spanClass(mod.wide ?? false, layout.spans?.[id])}${dragId === id ? ' mx-grid-cell-dragging' : ''}${dropClass}`}
                   onDragOver={(e) => onCellDragOver(e, id)}
                   onDrop={(e) => {
                     e.preventDefault();

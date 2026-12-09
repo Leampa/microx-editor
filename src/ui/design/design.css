@@ -666,3 +666,9 @@
 
 /* module cards are <section>s — neutralize the legacy global `section { margin }` rule */
 .mx-card { margin: 0; }
+.mx-grid-cell-span2 {
+  grid-column: span 2;
+}
+@media (max-width: 900px) {
+  .mx-grid-cell-span2 { grid-column: 1 / -1; }
+}
