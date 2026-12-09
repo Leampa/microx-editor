@@ -10,9 +10,13 @@ import { patchName } from '../../core/model';
 import type { Library } from '../../core/library';
 import { slotLabelOf } from '../../core/library';
 import {
-  bankProgramValue, combiTimbres, CombiTimbreSub, keyZoneLabel, panLabel,
+  arpAssignLabel, arpGateLabel, arpVelocityLabel, bankProgramValue, combiArp,
+  combiTimbres, CombiArpCommonSub, CombiArpUnitSub, CombiTimbreSub,
+  ARP_OCTAVE_LABELS, ARP_RESOLUTION_LABELS, keyZoneLabel, panLabel,
   timbreChannelLabel, timbreProgramRef, transposeLabel, velZoneLabel, TIMBRE_STATUS,
+  type CombiArpGroup, type CombiArpUnit,
 } from '../../core/combi';
+import { arpProgramValueLabel, arpUserIndexFromProgramValue } from '../../core/arp';
 
 export interface CombiModuleProps {
   /** the synth's current-combination edit buffer (null when not in a combi mode / not dumped yet) */
@@ -21,20 +25,29 @@ export interface CombiModuleProps {
   /** true when the synth is confirmed in COMBI PLAY/EDIT — edits transmit as func 41 */
   live: boolean;
   onTimbreEdit?: (timbre: number, sub: number, value: number) => void;
+  onArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   onOpenProgram?: (p: Patch) => void;
+  /** focus a user arp pattern (U000-based index) in the arpeggiator module */
+  onOpenArp?: (userIndex: number) => void;
 }
 
 const BANKS = 'ABCDE';
 
-export default function CombiModule({ combi, library, live, onTimbreEdit, onOpenProgram }: CombiModuleProps) {
+export default function CombiModule({ combi, library, live, onTimbreEdit, onArpEdit, onOpenProgram, onOpenArp }: CombiModuleProps) {
   const timbres = useMemo(() => (combi ? combiTimbres(combi.data) : []), [combi]);
+  const arp = useMemo(() => (combi ? combiArp(combi.data) : null), [combi]);
   const programs = useMemo(
     () => library?.patches.filter((p) => p.kind === 'program' && p.index != null).sort((a, b) => a.index! - b.index!) ?? [],
+    [library],
+  );
+  const arpPatches = useMemo(
+    () => library?.patches.filter((p) => p.kind === 'arpPattern' && p.index != null) ?? [],
     [library],
   );
   const programAt = (bank: number, no: number) =>
     bank <= 4 ? programs.find((p) => p.index === bank * 128 + no) : undefined;
   const editable = live && !!onTimbreEdit;
+  const arpEditable = live && !!onArpEdit;
 
   if (!combi) {
     return <p className="dim">No combination loaded — press COMBI on the panel (or send one from the librarian) and the 8 timbres appear here.</p>;
@@ -51,7 +64,7 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onOpen
       <table className="combi-table">
         <thead>
           <tr>
-            <th></th><th>program</th><th>ch</th><th>st</th><th>vol</th><th>pan</th><th>trnsp</th><th>key zone</th><th>vel zone</th><th></th>
+            <th></th><th>program</th><th>ch</th><th>st</th><th>vol</th><th>pan</th><th>arp</th><th>trnsp</th><th>key zone</th><th>vel zone</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -113,6 +126,7 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onOpen
                     </span>
                   ) : panLabel(t.pan)}
                 </td>
+                <td className={t.arpAssign ? 'combi-arpassign' : 'dim'} title="arpeggiator assignment (COMBI EDIT param — read-only)">{arpAssignLabel(t.arpAssign)}</td>
                 <td className="dim">{transposeLabel(t.transpose)}</td>
                 <td className="dim">{keyZoneLabel(t)}</td>
                 <td className="dim">{velZoneLabel(t)}</td>
@@ -132,9 +146,143 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onOpen
         </tbody>
       </table>
       <p className="dim combi-foot">
-        ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear.
-        Channel, zones, transpose and sends need COMBI EDIT parameters — read-only until verified on hardware.
+        ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear; arp = arpeggiator assignment.
+        Channel, zones, transpose, sends and arp assign need COMBI EDIT parameters — read-only until verified on hardware.
       </p>
+      {arp && (
+        <div className="combi-arp">
+          <div className="combi-arp-common">
+            <strong>ARP</strong>
+            <button
+              type="button"
+              className={`combi-arptoggle${arp.sw ? ' on' : ''}`}
+              disabled={!arpEditable}
+              title="arpeggiator on/off (func 41 · 08,01)"
+              onClick={() => onArpEdit!('common', CombiArpCommonSub.sw, arp.sw ? 0 : 1)}
+            >{arp.sw ? 'on' : 'off'}</button>
+            <label className="combi-slider" title="arpeggiator tempo BPM">
+              <span className="combi-val">tempo</span>
+              <input type="range" min={40} max={240} value={arp.tempo} disabled={!arpEditable}
+                onChange={(e) => onArpEdit!('common', CombiArpCommonSub.tempo, Number(e.target.value))} />
+              <span className="combi-val">{arp.tempo}</span>
+            </label>
+            {([
+              ['gate', CombiArpCommonSub.gateCtl, arp.gateCtl],
+              ['vel', CombiArpCommonSub.velCtl, arp.velCtl],
+              ['len', CombiArpCommonSub.lenCtl, arp.lenCtl],
+            ] as const).map(([label, sub, v]) => (
+              <label key={sub} className="combi-slider" title={`${label} realtime-control offset (knob value, -64..63)`}>
+                <span className="combi-val">{label}</span>
+                <input type="range" min={-64} max={63} value={v} disabled={!arpEditable}
+                  onChange={(e) => onArpEdit!('common', sub, Number(e.target.value))} />
+                <span className="combi-val">{v > 0 ? `+${v}` : v}</span>
+              </label>
+            ))}
+          </div>
+          <div className="combi-arp-units">
+            <ArpUnitCard unit="a" u={arp.a} run={arp.runA} assigned={timbres.filter((t) => t.arpAssign === 1).map((t) => `T${t.index + 1}`)}
+              editable={arpEditable} onEdit={onArpEdit} onRun={(v) => onArpEdit!('common', CombiArpCommonSub.runA, v)} arpPatches={arpPatches} onOpenArp={onOpenArp} />
+            <ArpUnitCard unit="b" u={arp.b} run={arp.runB} assigned={timbres.filter((t) => t.arpAssign === 2).map((t) => `T${t.index + 1}`)}
+              editable={arpEditable} onEdit={onArpEdit} onRun={(v) => onArpEdit!('common', CombiArpCommonSub.runB, v)} arpPatches={arpPatches} onOpenArp={onOpenArp} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ArpUnitCard({ unit, u, run, assigned, editable, onEdit, onRun, arpPatches, onOpenArp }: {
+  unit: 'a' | 'b';
+  u: CombiArpUnit;
+  run: boolean;
+  assigned: string[];
+  editable: boolean;
+  onEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
+  onRun: (value: number) => void;
+  arpPatches: Patch[];
+  onOpenArp?: (userIndex: number) => void;
+}) {
+  const uIndex = arpUserIndexFromProgramValue(u.pattern);
+  const pat = uIndex != null ? arpPatches.find((p) => p.index === uIndex) : undefined;
+  return (
+    <div className="combi-arpunit">
+      <div className="combi-arpunit-head">
+        <strong>ARP {unit.toUpperCase()}</strong>
+        <button
+          type="button"
+          className={`combi-arptoggle${run ? ' on' : ''}`}
+          disabled={!editable}
+          title={`run arpeggiator ${unit.toUpperCase()} (func 41 · 08,0${unit === 'a' ? '2' : '3'})`}
+          onClick={() => onRun(run ? 0 : 1)}
+        >{run ? 'run' : 'hold'}</button>
+        <span className="dim" title="timbres assigned to this arpeggiator (timbre byte +19, COMBI EDIT)">
+          {assigned.length ? `→ ${assigned.join(' ')}` : 'no timbres assigned'}
+        </span>
+      </div>
+      <div className="combi-arpunit-body">
+        <label className="combi-arprow">
+          <span>pattern</span>
+          {editable ? (
+            <select
+              value={u.pattern}
+              onChange={(e) => onEdit!(unit, CombiArpUnitSub.pattern, Number(e.target.value))}
+            >
+              {u.pattern > 220 && <option value={u.pattern}>{arpProgramValueLabel(u.pattern)} (out of PLAY range)</option>}
+              {Array.from({ length: 5 }, (_, i) => <option key={i} value={i}>{`Preset-${i}`}</option>)}
+              {Array.from({ length: 216 }, (_, i) => {
+                const p = arpPatches.find((x) => x.index === i);
+                return <option key={i} value={i + 5}>{`U${String(i).padStart(3, '0')}${p ? ` · ${patchName(p)}` : ''}`}</option>;
+              })}
+            </select>
+          ) : (
+            <span>{arpProgramValueLabel(u.pattern)}{pat ? ` · ${patchName(pat)}` : ''}</span>
+          )}
+          {uIndex != null && onOpenArp && (
+            <button
+              type="button"
+              className="combi-openprog"
+              title="inspect this pattern in the Arpeggiator module's grid"
+              onClick={() => onOpenArp(uIndex)}
+            >grid</button>
+          )}
+        </label>
+        <label className="combi-arprow">
+          <span>res</span>
+          {editable ? (
+            <select value={u.resolution} onChange={(e) => onEdit!(unit, CombiArpUnitSub.resolution, Number(e.target.value))}>
+              {ARP_RESOLUTION_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          ) : ARP_RESOLUTION_LABELS[u.resolution] ?? u.resolution}
+        </label>
+        <label className="combi-arprow">
+          <span>oct</span>
+          {editable ? (
+            <select value={u.octave} onChange={(e) => onEdit!(unit, CombiArpUnitSub.octave, Number(e.target.value))}>
+              {ARP_OCTAVE_LABELS.map((l, v) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          ) : ARP_OCTAVE_LABELS[u.octave] ?? u.octave}
+        </label>
+        <div className="combi-arpflags">
+          {([
+            ['sort', CombiArpUnitSub.sort, u.sort, 'SORT: input notes ascending by pitch'],
+            ['latch', CombiArpUnitSub.latch, u.latch, 'LATCH: keep arpeggiating after keys are released'],
+            ['sync', CombiArpUnitSub.keySync, u.keySync, 'KEY SYNC: restart the pattern on each new note'],
+            ['kbd', CombiArpUnitSub.keyboard, u.keyboard, 'KEYBOARD: played notes sound directly too'],
+          ] as const).map(([label, sub, on, title]) => (
+            <button
+              key={sub}
+              type="button"
+              className={`combi-arptoggle${on ? ' on' : ''}`}
+              disabled={!editable}
+              title={title}
+              onClick={() => onEdit!(unit, sub, on ? 0 : 1)}
+            >{label}</button>
+          ))}
+        </div>
+        <div className="combi-arpinfo dim" title="gate/velocity/swing/zones are COMBI EDIT parameters (TABLE 2) — read-only until probed">
+          gate {arpGateLabel(u.gate)} · vel {arpVelocityLabel(u.velocity)} · swing {u.swing > 0 ? `+${u.swing}` : u.swing}
+        </div>
+      </div>
     </div>
   );
 }

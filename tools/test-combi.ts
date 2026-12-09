@@ -6,7 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { parseDump, splitSyx, Fn, Mode } from '../src/core/sysex';
 import {
-  applyTimbreParam, bankProgramValue, bendRangeLabel, combiTimbreParamChange, combiTimbres,
+  applyCombiArpParam, applyTimbreParam, arpAssignLabel, arpGateLabel, arpVelocityLabel,
+  bankProgramValue, bendRangeLabel, combiArp, combiArpGroupFromId, combiArpParamChange,
+  combiTimbreParamChange, combiTimbres, CombiArpCommonSub, CombiArpUnitSub,
   keyZoneLabel, panLabel, programBankLabel, readTimbre, timbreChannelLabel, timbreEffectiveChannel,
   timbreProgramRef, transposeLabel, velZoneLabel, COMBI_SIZE,
 } from '../src/core/combi';
@@ -37,6 +39,61 @@ function check(name: string, cond: boolean, detail = '') {
   check('T6 program E020 on ch3', t6.programBank === 4 && t6.programNo === 20 && t6.channel === 2);
   check('T8 status Off', t8.status === 1);
   check('T8 ref label', timbreProgramRef(t8) === 'B000', timbreProgramRef(t8));
+  check('T4 arp assign A / T6-T8 assign B', timbres[3]!.arpAssign === 1 && timbres[5]!.arpAssign === 2 && timbres[7]!.arpAssign === 2);
+}
+
+// -- real-data verification: combi-level arpeggiator block ----------------------
+{
+  console.log('real backup: combination arpeggiators');
+  const bytes = new Uint8Array(readFileSync(new URL('../captures/microx-backup-2026-12-05.syx', import.meta.url)));
+  const dump = splitSyx(bytes).map(parseDump).find((d) => d.fn === Fn.CombinationDump);
+  const arp = combiArp(dump!.data.slice(0, COMBI_SIZE)); // "Groovy Monsters"
+  check('tempo 92 / sw / run A+B', arp.tempo === 92 && arp.sw && arp.runA && arp.runB);
+  check('ctrls gate +5 / vel 0 / len 0', arp.gateCtl === 5 && arp.velCtl === 0 && arp.lenCtl === 0);
+  check('A: preset-4, oct 2, res 16', arp.a.pattern === 4 && arp.a.octave === 1 && arp.a.resolution === 1);
+  check('A: gate 80%, vel Key, sort+latch', arp.a.gate === 80 && arp.a.velocity === 128 && arp.a.sort && arp.a.latch);
+  check('A: key zone C4-G9', arp.a.bottomKey === 60 && arp.a.topKey === 127);
+  check('B: U163 (raw 168), gate Step, vel Step', arp.b.pattern === 168 && arp.b.gate === 101 && arp.b.velocity === 129);
+  check('B: full key/vel zones', arp.b.bottomKey === 0 && arp.b.topKey === 127 && arp.b.bottomVel === 1 && arp.b.topVel === 127);
+}
+
+// -- arp writers ----------------------------------------------------------------
+{
+  console.log('arp writers');
+  const data = new Uint8Array(COMBI_SIZE);
+  applyCombiArpParam(data, 'common', CombiArpCommonSub.tempo, 120);
+  applyCombiArpParam(data, 'common', CombiArpCommonSub.runB, 0);
+  applyCombiArpParam(data, 'common', CombiArpCommonSub.gateCtl, -20);
+  const arp = combiArp(data);
+  check('common tempo/runB/gateCtl write', arp.tempo === 120 && !arp.runB && arp.gateCtl === -20, JSON.stringify({ t: arp.tempo, r: arp.runB, g: arp.gateCtl }));
+  applyCombiArpParam(data, 'b', CombiArpUnitSub.pattern, 12);
+  applyCombiArpParam(data, 'b', CombiArpUnitSub.resolution, 4);
+  applyCombiArpParam(data, 'b', CombiArpUnitSub.octave, 3);
+  applyCombiArpParam(data, 'b', CombiArpUnitSub.swing, -33);
+  applyCombiArpParam(data, 'b', CombiArpUnitSub.latch, 1);
+  const b = combiArp(data).b;
+  check('unit B pattern/res/oct/swing/latch write', b.pattern === 12 && b.resolution === 4 && b.octave === 3 && b.swing === -33 && b.latch);
+  // flags byte packing: res 4 << 2 | oct 3 = 0x13
+  check('unit flag byte packing', data[108 + 1] === 0x13, data[109]!.toString(16));
+  let threw = false;
+  try { applyCombiArpParam(data, 'common', CombiArpCommonSub.tempo, 20); } catch { threw = true; }
+  check('tempo below 40 rejected', threw);
+  threw = false;
+  try { applyCombiArpParam(data, 'a', CombiArpUnitSub.swing, 200); } catch { threw = true; }
+  check('swing out of range rejected', threw);
+  check('arp labels', arpAssignLabel(0) === '—' && arpAssignLabel(2) === 'B' && arpGateLabel(101) === 'Step' && arpVelocityLabel(129) === 'Step');
+}
+
+// -- arp func 41 addressing ------------------------------------------------------
+{
+  console.log('arp parameter change addressing');
+  const play = combiArpParamChange(0, Mode.CombiPlay, 'a', CombiArpUnitSub.pattern, 12);
+  check('PLAY: arp A id 09', play[7] === 0x09 && play[9] === 0x00, [...play].map((x) => x.toString(16)).join(' '));
+  const edit = combiArpParamChange(0, Mode.CombiEdit, 'b', CombiArpUnitSub.latch, 1);
+  check('EDIT: arp B id 0B', edit[5] === 1 && edit[7] === 0x0b && edit[9] === 0x07);
+  const common = combiArpParamChange(0, Mode.CombiPlay, 'common', CombiArpCommonSub.gateCtl, -5);
+  check('PLAY: common id 08, signed value', common[7] === 0x08 && common[9] === 0x04);
+  check('group id decode', combiArpGroupFromId(Mode.CombiPlay, 9) === 'a' && combiArpGroupFromId(Mode.CombiEdit, 0x0b) === 'b' && combiArpGroupFromId(Mode.CombiPlay, 7) === null);
 }
 
 // -- labels --------------------------------------------------------------------

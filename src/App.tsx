@@ -7,7 +7,10 @@ import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync, parseParamChange } from './midi/sync';
-import { applyTimbreParam, combiTimbreParamChange, COMBI_TIMBRE_COUNT } from './core/combi';
+import {
+  applyCombiArpParam, applyTimbreParam, combiArpGroupFromId, combiArpParamChange,
+  combiTimbreParamChange, COMBI_PLAY_UNIT_SUBS, COMBI_TIMBRE_COUNT, type CombiArpGroup,
+} from './core/combi';
 import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import TestPanel from './ui/TestPanel';
 import { Mode } from './core/sysex';
@@ -212,16 +215,27 @@ export default function App() {
         // display into activeCombi. TABLE 5 numbers timbres 0-7 in COMBI PLAY; TABLE 2
         // numbers them 1-8 in COMBI EDIT. Only subs 00-03 are mapped — same in both.
         const pc41 = parseParamChange(data);
-        if (pc41 && (pc41.mode === Mode.CombiPlay || pc41.mode === Mode.CombiEdit) && pc41.sub <= 3) {
+        if (pc41 && (pc41.mode === Mode.CombiPlay || pc41.mode === Mode.CombiEdit)) {
           const t = pc41.mode === Mode.CombiEdit ? pc41.id - 1 : pc41.id;
           const cur = activeCombiRef.current;
-          if (cur && t >= 0 && t < COMBI_TIMBRE_COUNT) {
+          if (cur && pc41.sub <= 3 && t >= 0 && t < COMBI_TIMBRE_COUNT) {
             try {
               const next: Patch = { ...cur, data: cur.data.slice() };
               applyTimbreParam(next.data, t, pc41.sub, pc41.value);
               activeCombiRef.current = next;
               setActiveCombi(next);
             } catch { /* out-of-range remote value — ignore */ }
+          } else if (cur) {
+            // combi-level arp params: id 08-0A in PLAY (common/A/B), 09-0B in EDIT
+            const group = combiArpGroupFromId(pc41.mode, pc41.id);
+            if (group) {
+              try {
+                const next: Patch = { ...cur, data: cur.data.slice() };
+                applyCombiArpParam(next.data, group, pc41.sub, pc41.value);
+                activeCombiRef.current = next;
+                setActiveCombi(next);
+              } catch { /* unmapped sub or out-of-range remote value — ignore */ }
+            }
           }
         }
       });
@@ -527,6 +541,38 @@ export default function App() {
       say(`TX combi T${timbre + 1} param ${sub} = ${value} (${modeLabel(mode)})`, 'tx');
     } catch (e) {
       say(`combi edit send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  /**
+   * Live combi arpeggiator edit (Combination module ARP panel). Same contract as
+   * combiTimbreEdit: mirror locally, transmit func 41 only in a confirmed combi mode.
+   * COMBI PLAY accepts common subs 00-06 and unit subs 00-02/06-09 only (TABLE 5).
+   */
+  const combiArpEdit = (group: CombiArpGroup, sub: number, value: number) => {
+    const cur = activeCombiRef.current;
+    if (!cur) return;
+    let next: Patch;
+    try {
+      next = { ...cur, data: cur.data.slice() };
+      applyCombiArpParam(next.data, group, sub, value);
+    } catch (e) {
+      say(`combi arp edit rejected: ${(e as Error).message}`, 'err');
+      return;
+    }
+    activeCombiRef.current = next;
+    setActiveCombi(next);
+    const mode = modeState ? modeFromState(modeState) : null;
+    if (!identity || (mode !== Mode.CombiPlay && mode !== Mode.CombiEdit)) return;
+    if (mode === Mode.CombiPlay && group !== 'common' && !COMBI_PLAY_UNIT_SUBS.includes(sub)) {
+      say(`combi arp sub ${sub} needs COMBI EDIT — not transmitted in COMBI PLAY`, 'info');
+      return;
+    }
+    try {
+      link.send(combiArpParamChange(identity.channel, mode, group, sub, value));
+      say(`TX combi arp ${group} param ${sub} = ${value} (${modeLabel(mode)})`, 'tx');
+    } catch (e) {
+      say(`combi arp send failed: ${(e as Error).message}`, 'err');
     }
   };
 
@@ -950,6 +996,7 @@ export default function App() {
           combi={activeCombi}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
           onCombiTimbreEdit={combiTimbreEdit}
+          onCombiArpEdit={combiArpEdit}
           perfCC={perfCC}
           arpCtl={arpCtl}
           notesIn={notesIn}

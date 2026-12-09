@@ -266,3 +266,21 @@
 .combi-val { min-width: 34px; font-variant-numeric: tabular-nums; }
 .combi-openprog { font-size: 10px; padding: 1px 7px; }
 .combi-foot { margin-top: 8px; font-size: 10px; }
+
+/* combination arpeggiator panel */
+.combi-arp { margin-top: 8px; border-top: 1px solid var(--mx-module-border); padding-top: 6px; }
+.combi-arp-common { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 9px/1 ui-monospace, Menlo, monospace; }
+.combi-arp-common > strong { font-size: 9px; letter-spacing: 0.08em; color: var(--mx-dim); }
+.combi-arp-units { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.combi-arpunit { border: 1px solid var(--mx-module-border); border-radius: 4px; background: color-mix(in srgb, var(--mx-panel) 60%, transparent); }
+.combi-arpunit-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-bottom: 1px solid var(--mx-module-border); font: 9px/1 ui-monospace, Menlo, monospace; }
+.combi-arpunit-body { padding: 5px 6px; display: flex; flex-direction: column; gap: 4px; }
+.combi-arprow { display: flex; align-items: center; gap: 6px; font: 9px/1 ui-monospace, Menlo, monospace; color: var(--mx-dim); }
+.combi-arprow > span:first-child { flex: 0 0 42px; }
+.combi-arprow select { flex: 1 1 auto; min-width: 0; font-size: 9px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-arpflags { display: flex; gap: 4px; }
+.combi-arptoggle { font: 8px/1 ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--mx-module-border); background: var(--mx-panel); color: var(--mx-dim); cursor: pointer; }
+.combi-arptoggle.on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.combi-arptoggle:disabled { opacity: 0.35; cursor: default; }
+.combi-arpassign { color: var(--mx-accent); font-weight: 600; }
+.combi-arpinfo { font-size: 8px; }
