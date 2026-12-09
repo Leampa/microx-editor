@@ -1,21 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
 import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
 import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
-import { patchName, type Patch } from './core/model';
+import { patchName, patchesEqual, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync } from './midi/sync';
-import { ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
+import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import TestPanel from './ui/TestPanel';
 import { Mode } from './core/sysex';
 import ModernWorkspace from './ui/modern/ModernWorkspace';
 import { ClassicMode } from './ui/classic';
-import { ThemeSettings } from './ui/system/theme';
 import { useBackupLibrary } from './ui/useBackupLibrary';
 import { editBufferDump } from './core/library';
 import type { ArpParamUpdate } from './core/arp';
+import { AppHeader, type HeaderStatus, type LastParam } from './ui/shell/AppHeader';
+import { ConnectionPanel, freshConnectSteps, type ConnectSteps, type ConnectError, type ConnectStepId, type ConnectStepInfo } from './ui/shell/ConnectionPanel';
+import { SettingsModal, type SettingsSection } from './ui/shell/SettingsModal';
+import { useToasts, ToastStack } from './ui/shell/Toasts';
+import { getPrefs } from './ui/shell/prefs';
+import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
+import './ui/shell/shell.css';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const hex = (data: Uint8Array, max = 64): string =>
   [...data.subarray(0, max)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
@@ -25,16 +33,21 @@ interface LogEntry { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx
 
 type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
 
+const microxName = (name: string) => /micro\s*x|x50/i.test(name);
+
 export default function App() {
   const linkRef = useRef(new MidiLink());
   const syncUnsubRef = useRef<(() => void) | null>(null);
   const monitorUnsubRef = useRef<(() => void) | null>(null);
-  const refreshRef = useRef<(() => void) | null>(null);
+  const refreshRef = useRef<((pc?: number) => void) | null>(null);
   const backingUpRef = useRef(false);
   const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dQueueRef = useRef(new Map<string, { pattern: number; update: ArpParamUpdate }>());
   const arp6dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dLastLogRef = useRef(0);
+  const connectingRef = useRef(false);
+  const enableErrorRef = useRef('');
+  const editorRef = useRef<PatchEditor | null>(null);
   const link = linkRef.current;
   const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -44,6 +57,7 @@ export default function App() {
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
+  const [livePatchName, setLivePatchName] = useState<string | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<BackupStepProgress[]>([]);
@@ -53,38 +67,83 @@ export default function App() {
   const [perfCC, setPerfCC] = useState<Record<number, number>>({});
   const [arpCtl, setArpCtl] = useState<Record<string, number>>({});
   const [notesIn, setNotesIn] = useState<Record<number, { velocity: number; channel: number; at: number }>>({});
-  const [noteOnEvents, setNoteOnEvents] = useState<{ note: number; velocity: number; channel: number; at: number }[]>([]);
+  const noteEventIdRef = useRef(0);
+  const [noteOnEvents, setNoteOnEvents] = useState<{ id: number; note: number; velocity: number; channel: number; at: number; perfAt: number }[]>([]);
+  const [noteOffEvents, setNoteOffEvents] = useState<{ id: number; note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
+  const pendingPcRef = useRef<number | null>(null);
+  const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
+  const livePatchModeRef = useRef<number | null>(null);
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
+  const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
+  const [connectError, setConnectError] = useState<ConnectError | null>(null);
+  const [connectReady, setConnectReady] = useState(false);
+  const [connectRunning, setConnectRunning] = useState(false);
+  const [liveSync, setLiveSync] = useState(false);
+  const [lastParam, setLastParam] = useState<LastParam | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
+  const [sessionSnapshot, setSessionSnapshot] = useState(() => loadSessionSnapshot());
+  const [sessionBannerDismissed, setSessionBannerDismissed] = useState(false);
   const backupLib = useBackupLibrary();
+  // host for the step sequencer: raw channel messages only, swallowed while offline
+  const seqHost = useMemo(() => ({
+    send: (bytes: Uint8Array) => { try { if (identity) link.send(bytes); } catch { /* offline — playback stays silent */ } },
+    now: () => performance.now(),
+  }), [identity, link]);
+  const { toasts, push: toast, dismiss: dismissToast } = useToasts();
+  const [, forceRender] = useReducer((x: number) => x + 1, 0);
 
   const say = (text: string, kind: LogEntry['kind'] = 'info') =>
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
 
-  const enable = async () => {
+  const enable = async (): Promise<{ inId: string; outId: string; ins: MidiPortInfo[]; outs: MidiPortInfo[] } | null> => {
     try {
       await link.enable();
       const ins = link.listInputs();
       const outs = link.listOutputs();
       setInputs(ins);
       setOutputs(outs);
-      // auto-pair by name: microX shows up as "microX" / "microX MIDI 1" etc.
-      for (const o of outs) {
-        const match = ins.find((i) => i.name === o.name) ?? ins.find((i) => i.name.includes(o.name) || o.name.includes(i.name));
-        if (match) { setInId(match.id); setOutId(o.id); break; }
+      // auto-pair the microX ports. Real hardware exposes differently named ports
+      // (macOS: input "microX KEYBOARD", output "microX SOUND"), so equal-name
+      // matching is not enough — priority:
+      //   1. input+output both matching /micro\s*x|x50/i (prefer KEYBOARD/IN input
+      //      and SOUND/OUT output when several match)
+      //   2. equal or contained-name pair
+      //   3. single port of each kind
+      let chosenIn = '';
+      let chosenOut = '';
+      const sxIns = ins.filter((p) => microxName(p.name));
+      const sxOuts = outs.filter((p) => microxName(p.name));
+      if (sxIns.length && sxOuts.length) {
+        const pickIn = sxIns.find((p) => /keyboard|\bin\b/i.test(p.name)) ?? sxIns[0]!;
+        const pickOut = sxOuts.find((p) => /sound|\bout\b/i.test(p.name)) ?? sxOuts[0]!;
+        chosenIn = pickIn.id;
+        chosenOut = pickOut.id;
+      } else {
+        for (const o of outs) {
+          const match = ins.find((i) => i.name === o.name) ?? ins.find((i) => i.name.includes(o.name) || o.name.includes(i.name));
+          if (match) { chosenIn = match.id; chosenOut = o.id; break; }
+        }
+        if (!chosenIn && ins.length === 1) chosenIn = ins[0]!.id;
+        if (!chosenOut && outs.length === 1) chosenOut = outs[0]!.id;
       }
-      if (ins.length === 1) setInId(ins[0].id);
-      if (outs.length === 1) setOutId(outs[0].id);
+      if (chosenIn) setInId(chosenIn);
+      if (chosenOut) setOutId(chosenOut);
       setStage('enabled');
       say(`MIDI enabled: ${ins.length} inputs, ${outs.length} outputs`, 'ok');
+      enableErrorRef.current = '';
+      return { inId: chosenIn, outId: chosenOut, ins, outs };
     } catch (e) {
+      enableErrorRef.current = (e as Error).name;
       say(`MIDI access denied: ${(e as Error).message}`, 'err');
+      return null;
     }
   };
 
-  const openPorts = (): boolean => {
+  const openPorts = (inIdArg = inId, outIdArg = outId): boolean => {
     try {
-      link.open(inId, outId);
+      link.open(inIdArg, outIdArg);
       monitorUnsubRef.current?.(); // re-opening ports must not stack listeners
       monitorUnsubRef.current = link.onMessage((data) => {
         if (data.length >= 5 && data[4] === 0x24) say('⚠ synth REJECTED a message (NAC) — it is probably not in EDIT mode; re-open or refresh the editor', 'err');
@@ -97,7 +156,14 @@ export default function App() {
             const on = st === 0x90 && velocity > 0;
             if (on) {
               const at = Date.now();
-              setNoteOnEvents((events) => [...events.slice(-400), { note, velocity, channel, at }]);
+              // perfAt shares the performance clock with the sequencer engine (recording
+              // quantization needs it); `at` stays wall-clock for the arp probe visualizers.
+              // id is monotonic — consumers watermark by id, immune to the slice(-400) cap
+              const id = ++noteEventIdRef.current;
+              setNoteOnEvents((events) => [...events.slice(-400), { id, note, velocity, channel, at, perfAt: performance.now() }]);
+            } else {
+              const id = ++noteEventIdRef.current;
+              setNoteOffEvents((events) => [...events.slice(-400), { id, note, channel, at: Date.now(), perfAt: performance.now() }]);
             }
             setNotesIn((m) => {
               if (on) return { ...m, [note]: { velocity, channel, at: Date.now() } };
@@ -113,6 +179,8 @@ export default function App() {
         // CC6 itself as if it were a musical control.
         if ((data[0]! & 0xf0) === 0xb0 && data.length >= 3) {
           const num = data[1]!, val = data[2]!;
+          if (num === 0) bankSelRef.current.msb = val;
+          if (num === 32) bankSelRef.current.lsb = val;
           let consumedByNrpn = false;
           if (num === 99) nrpnSelRef.current.msb = val;
           else if (num === 98) nrpnSelRef.current.lsb = val;
@@ -130,10 +198,11 @@ export default function App() {
         // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
         // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
         if ((data[0]! & 0xf0) === 0xc0) {
+          pendingPcRef.current = data[1]!;
           if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
           pcTimerRef.current = setTimeout(() => {
             say('program changed from the panel — re-reading the edit buffer', 'info');
-            refreshRef.current?.();
+            refreshRef.current?.(pendingPcRef.current ?? undefined);
           }, 700);
         }
       });
@@ -144,8 +213,8 @@ export default function App() {
     }
   };
 
-  const identify = async () => {
-    if (!openPorts()) return;
+  const identify = async (inIdArg?: string, outIdArg?: string): Promise<DeviceIdentity | null> => {
+    if (!openPorts(inIdArg, outIdArg)) return null;
     setBusy(true);
     say('TX device inquiry', 'tx');
     try {
@@ -156,34 +225,39 @@ export default function App() {
       const g = GEOMETRY[id.model];
       say(`RX inquiry reply: ${id.model} (member 0x${id.memberCode.toString(16)}), firmware ${id.version}, global ch ${id.channel + 1}`, 'ok');
       say(`geometry: ${g.programSlots} programs in ${g.programBanks} banks, ext.control ${g.hasExtControl ? 'yes' : 'no'}`, 'info');
+      return id;
     } catch (e) {
       say(`no reply — is the synth on and connected? (${(e as Error).message})`, 'err');
+      return null;
     } finally {
       setBusy(false);
     }
   };
 
-  const probeModeState = async () => {
-    if (!identity) return;
+  const probeModeState = async (id: DeviceIdentity | null = identity): Promise<number | null> => {
+    if (!id) return null;
     setBusy(true);
-    const ch = identity.channel;
+    const ch = id.channel;
     say(`TX mode/state request (ch ${ch + 1})`, 'tx');
     try {
       const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000);
       setModeState(reply);
       say(`RX mode & state: ${hex(reply)}`, 'rx');
-      say(`current mode: ${modeLabel(modeFromState(reply))}`, 'info');
+      const mode = modeFromState(reply);
+      say(`current mode: ${modeLabel(mode)}`, 'info');
+      return mode;
     } catch (e) {
       say(`mode/state failed: ${(e as Error).message}`, 'err');
+      return null;
     } finally {
       setBusy(false);
     }
   };
 
-  const probeCurrentProgram = async () => {
-    if (!identity) return;
+  const probeCurrentProgram = async (id: DeviceIdentity | null = identity): Promise<Patch | null> => {
+    if (!id) return null;
     setBusy(true);
-    const ch = identity.channel;
+    const ch = id.channel;
     say(`TX current program dump request (ch ${ch + 1})`, 'tx');
     try {
       const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
@@ -198,8 +272,10 @@ export default function App() {
         say(`SIZE MISMATCH: spec table expects ${expected}, got ${dump.data.length}`, 'err');
       }
       say(`patch name: “${patchName(p)}”`, 'ok');
+      return p;
     } catch (e) {
       say(`current program dump failed: ${(e as Error).message} — the synth may not be in PROG mode (fn 0x26 = format error)`, 'err');
+      return null;
     } finally {
       setBusy(false);
     }
@@ -207,24 +283,44 @@ export default function App() {
 
 
 
-  const openPatchInEditor = async (p: Patch) => {
+  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean }): Promise<boolean> => {
+    // the workspace is the program editor — combis/multis would render as garbage fields
+    if (p.kind !== 'program') {
+      say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
+      return false;
+    }
     // drop the previous editor's inbound listener before attaching a new one —
     // it lives on the shared MidiLink and would otherwise leak and double-apply
     syncUnsubRef.current?.();
     syncUnsubRef.current = null;
     const ed = new PatchEditor(p);
     let live = false;
-    if (identity) {
+    if (id) {
+      // Respect the user's mode: inspecting a program (librarian edit / connect probe)
+      // must not yank the synth out of COMBI/MULTI into PROG EDIT.
+      let skipLive = false;
+      if (opts?.respectForeignMode) {
+        try {
+          const st = await requestReply(link, req.modeState(id.channel), (m) => modeFromState(m) !== null, 800);
+          const mode = modeFromState(st);
+          if (mode != null) setModeState(st);
+          if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
+            skipLive = true;
+            say(`synth is in ${modeLabel(mode)} — editor opened locally; press PROG on the panel for live sync`, 'info');
+          }
+        } catch { /* can't tell — try live sync anyway */ }
+      }
+      if (!skipLive) {
       // Hardware-validated: func 41 writes are NAC'd unless the synth is truly in the
       // matching EDIT mode. ACK alone is not proof — ensureProgEdit re-reads MODE & STATE.
       say('checking synth mode before enabling live edit…', 'info');
-      const result = await ensureProgEdit(link, identity.channel);
+      const result = await ensureProgEdit(link, id.channel);
       if (result.ok) {
         live = true;
         say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
         // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
         const lastLog = new Map<string, number>();
-        syncUnsubRef.current = attachLiveSync(ed, link, identity.channel, Mode.ProgEdit, {
+        syncUnsubRef.current = attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
           onError: (e) => say(`transmit error: ${e.message}`, 'err'),
           onRemote: (pc, fields) => {
             const key = `${pc.id},${pc.sub}`;
@@ -250,17 +346,75 @@ export default function App() {
           'err',
         );
       }
+      }
     }
     setEditor(ed);
-    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : identity ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
+    setLiveSync(live);
+    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
+    return live;
+  };
+
+  // What is actually sounding: in COMBI/MULTI the program editor's patch name is stale,
+  // so we mirror the current combination/multi name in the header instead.
+  const probeLivePatchName = async (mode: number | null) => {
+    if (!identity || mode == null) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    const kind: 'combination' | 'multi' | null =
+      mode === Mode.CombiPlay || mode === Mode.CombiEdit ? 'combination' : mode === Mode.Multi ? 'multi' : null;
+    if (!kind) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    try {
+      const reply = await requestReply(
+        link,
+        kind === 'combination' ? req.currentCombination(identity.channel) : req.currentMulti(identity.channel),
+        (m) => m.length > 5 && m[4] === (kind === 'combination' ? Fn.CurrentCombinationDump : Fn.CurrentMultiDump),
+        3000,
+      );
+      const dump = parseDump(reply);
+      const p: Patch = { kind, index: null, data: dump.data };
+      livePatchModeRef.current = mode;
+      setLivePatchName(patchName(p));
+    } catch { /* keep the last name — next PC/poll retries */ }
   };
 
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
-  const refreshEditor = async () => {
+  const refreshEditor = async (reselectPc?: number) => {
     if (!identity) return;
     setBusy(true);
     try {
-      const reply = await requestReply(link, req.currentProgram(identity.channel), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const ch = identity.channel;
+      if (reselectPc != null) {
+        // A PC can mean two things: a program change in PROG, or a *combination* change
+        // after the user pressed COMBI on the panel. Check the real mode FIRST — if the
+        // synth left PROG, the PC belongs to a combi and forcing PROG EDIT back would
+        // yank the user out of combination mode entirely (that's what blocked COMBI).
+        let mode: number | null = null;
+        for (let i = 0; i < 2 && mode === null; i++) {
+          try {
+            const st = await requestReply(link, req.modeState(ch), (m) => modeFromState(m) !== null, 800);
+            mode = modeFromState(st);
+            setModeState(st);
+          } catch { /* retry once */ }
+        }
+        if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
+          say(`panel switched to ${modeLabel(mode)} — respecting it; editor stays on the last program`, 'info');
+          void probeLivePatchName(mode);
+          return;
+        }
+        if (mode === Mode.ProgEdit) {
+          // The microX discards Program Change while parked in PROG EDIT (verified: MODE &
+          // STATE never even updates the program field — the panel audition just reverts to
+          // the buffer). Drop to PLAY and re-drive bank select + PC so the panel's selection
+          // actually lands, then read the buffer and re-enter EDIT below.
+          // ACK alone is not proof the panel left EDIT — verify via ensureMode's retry loop.
+          const toPlay = await ensureMode(link, ch, Mode.ProgPlay, { attempts: 2, timeoutMs: 700 });
+          const { msb, lsb } = bankSelRef.current;
+          if (msb != null) link.send(new Uint8Array([0xb0 | ch, 0x00, msb]));
+          if (lsb != null) link.send(new Uint8Array([0xb0 | ch, 0x20, lsb]));
+          link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
+          await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
+        }
+        // ProgPlay: the PC already committed on the synth — nothing to re-drive.
+      }
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
@@ -275,7 +429,7 @@ export default function App() {
 
   const openEditor = () => {
     if (!program) return;
-    openPatchInEditor(program);
+    void openPatchInEditor(program);
   };
 
   const sendPatchToSynth = (p: Patch) => {
@@ -283,10 +437,37 @@ export default function App() {
     try {
       const bytes = editBufferDump(p, identity.channel);
       link.send(bytes);
-      say(`TX ${bytes.length} bytes — ${patchName(p)} loaded into edit buffer`, 'tx');
-      // The editor must follow the exact bytes now audible in the synth. Previously the
-      // old patch stayed open here, which left stale modified values and the old name on screen.
-      void openPatchInEditor(p);
+      if (p.kind === 'program') {
+        say(`TX ${bytes.length} bytes — ${patchName(p)} loaded into edit buffer`, 'tx');
+        // The editor must follow the exact bytes now audible in the synth. Previously the
+        // old patch stayed open here, which left stale modified values and the old name on screen.
+        void openPatchInEditor(p);
+      } else if (p.kind === 'combination' || p.kind === 'multi') {
+        // Sending the buffer alone left the combi silent until the user pressed COMBI on
+        // the panel — for a blind unit that's a dead end. Switch the synth into the
+        // matching play mode so the loaded combi/multi actually sounds. The program
+        // editor stays on the last program (live editing is program-only).
+        const target = p.kind === 'combination' ? Mode.CombiPlay : Mode.Multi;
+        say(`TX ${bytes.length} bytes — ${patchName(p)} loaded; switching to ${modeLabel(target)}…`, 'tx');
+        void (async () => {
+          const r = await ensureMode(link, identity.channel, target, { attempts: 2 });
+          if (r.ok) {
+            livePatchModeRef.current = r.mode ?? null;
+            setLivePatchName(patchName(p));
+            say(`now playing ${patchName(p)} (${modeLabel(r.mode)})`, 'ok');
+          } else {
+            say(`loaded, but mode switch failed (${r.error ?? 'no confirm'}) — press ${p.kind === 'combination' ? 'COMBI' : 'MULTI'} on the panel`, 'err');
+          }
+        })();
+      } else {
+        // Other non-program buffers (drum kits, arp, global) land in their own edit
+        // buffer without a dedicated play mode to switch into.
+        say(
+          `TX ${bytes.length} bytes — ${patchName(p)} loaded into the ${p.kind} edit buffer — ` +
+          `the editor stays on the current program (live editing is program-only)`,
+          'ok',
+        );
+      }
     } catch (e) {
       say(`send failed: ${(e as Error).message}`, 'err');
     }
@@ -309,6 +490,27 @@ export default function App() {
       link.send(Uint8Array.from([0x90 | identity.channel, note, on ? velocity : 0]));
     } catch (e) {
       say(`note send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const sendPitchBend = (value14: number) => {
+    try {
+      if (!identity) return;
+      const v = Math.max(0, Math.min(16383, Math.round(value14)));
+      link.send(Uint8Array.from([0xe0 | identity.channel, v & 0x7f, (v >> 7) & 0x7f]));
+    } catch (e) {
+      say(`pitch-bend send failed: ${(e as Error).message}`, 'err');
+    }
+  };
+
+  const sendCC = (cc: number, value: number) => {
+    try {
+      if (!identity) return;
+      if (!Number.isInteger(cc) || cc < 0 || cc > 127) return;
+      const v = Math.max(0, Math.min(127, Math.round(value)));
+      link.send(Uint8Array.from([0xb0 | identity.channel, cc, v]));
+    } catch (e) {
+      say(`CC send failed: ${(e as Error).message}`, 'err');
     }
   };
 
@@ -402,8 +604,201 @@ export default function App() {
     URL.revokeObjectURL(a.href);
   };
 
+  /* ------------------------------------------------------------------ */
+  /* connection pipeline — drives the stepper in ConnectionPanel         */
+  /* ------------------------------------------------------------------ */
+
+  const setStep = (step: ConnectStepId, info: Partial<ConnectStepInfo>) =>
+    setConnectSteps((prev) => ({ ...prev, [step]: { ...prev[step], ...info } }));
+
+  const connect = async () => {
+    if (connectingRef.current) return;
+    connectingRef.current = true;
+    setConnectRunning(true);
+    setConnectError(null);
+    setConnectSteps(freshConnectSteps());
+    try {
+      // 1 — MIDI access (with SysEx)
+      setStep('access', { state: 'active' });
+      const en = await enable();
+      if (!en) {
+        setStep('access', { state: 'error' });
+        const denied = enableErrorRef.current === 'NotAllowedError' || enableErrorRef.current === 'SecurityError';
+        setConnectError({
+          step: 'access',
+          title: 'MIDI permission denied',
+          hint: denied
+            ? 'Allow MIDI + SysEx access for this site in the browser site settings, then retry. Web MIDI needs Chrome, Edge or Firefox on desktop.'
+            : 'The browser refused Web MIDI access. Use Chrome, Edge or Firefox on desktop and allow MIDI + SysEx when asked.',
+        });
+        return;
+      }
+      setStep('access', { state: 'done' });
+
+      // 2 — port pair
+      setStep('ports', { state: 'active' });
+      if (!en.inId || !en.outId) {
+        setStep('ports', { state: 'error' });
+        setConnectError({
+          step: 'ports',
+          title: 'No microX ports found',
+          hint: 'Check the USB cable, make sure the synth is powered on, and close other apps that may hold the MIDI port. You can also choose the ports manually.',
+        });
+        return;
+      }
+      const inName = en.ins.find((p) => p.id === en.inId)?.name ?? en.inId;
+      const outName = en.outs.find((p) => p.id === en.outId)?.name ?? en.outId;
+      setStep('ports', { state: 'done', detail: `${inName} → ${outName}` });
+
+      // 3 — device inquiry
+      setStep('identify', { state: 'active' });
+      const id = await identify(en.inId, en.outId);
+      if (!id) {
+        setStep('identify', { state: 'error' });
+        setConnectError({
+          step: 'identify',
+          title: 'Synth did not answer Device Inquiry',
+          hint: 'Check that the input/output pair is correct and that the synth is on. Try choosing the ports manually.',
+        });
+        return;
+      }
+      setStep('identify', { state: 'done', detail: `${id.model} · ch ${id.channel + 1}` });
+      toast('Connected to microX', 'ok');
+
+      // 4 — device mode (non-PROG is a warning, not a blocker: the current-program
+      //    dump still returns the program edit buffer in COMBI PLAY)
+      setStep('mode', { state: 'active' });
+      const mode = await probeModeState(id);
+      if (mode == null) {
+        setStep('mode', { state: 'warn', detail: 'no answer — continuing anyway' });
+      } else if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
+        setStep('mode', { state: 'warn', detail: `Synth is in ${modeLabel(mode)}; the editor will still try to read the program buffer` });
+      } else {
+        setStep('mode', { state: 'done', detail: modeLabel(mode) });
+      }
+
+      // 5 — current program dump
+      setStep('dump', { state: 'active' });
+      const patch = await probeCurrentProgram(id);
+      if (!patch || patch.data.length !== SPEC.tables.program.size) {
+        setStep('dump', { state: 'error' });
+        setConnectError({
+          step: 'dump',
+          title: 'Program dump incomplete',
+          hint: 'Retry — the synth may be busy or in a modal panel state.',
+        });
+        return;
+      }
+      setStep('dump', { state: 'done', detail: patchName(patch) });
+      toast('Edit buffer synchronized', 'ok');
+
+      // 6 — editor + live sync verification
+      const live = await openPatchInEditor(patch, id, { respectForeignMode: true });
+      setStep('ready', { state: 'done' });
+      setConnectReady(true);
+      if (live) toast('Live sync active', 'ok');
+    } finally {
+      connectingRef.current = false;
+      setConnectRunning(false);
+    }
+  };
+
+  // auto-connect on load when the user already granted MIDI + SysEx and opted in
+  useEffect(() => {
+    if (!getPrefs().autoConnect) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const perm = await navigator.permissions?.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor);
+        if (!cancelled && perm?.state === 'granted') void connect();
+      } catch {
+        /* permissions API unsupported for MIDI — the manual Connect button stays */
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Browser-session autosave: debounce edit notifications, and also snapshot the
+  // clean baseline whenever a program editor opens so a confirmed replace truly
+  // replaces the recoverable session. RAM-only; localStorage never touches MIDI.
+  useEffect(() => {
+    if (!editor || editor.patch.kind !== 'program') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const write = () => {
+      saveSessionSnapshot({ name: patchName(editor.patch), dirty: editor.dirty, data: editor.data });
+    };
+    write();
+    const unsubscribe = editor.subscribe(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(write, 1000);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [editor]);
+
+  // re-render on editor changes and track the last modified parameter for the header
+  useEffect(() => {
+    editorRef.current = editor;
+    if (!editor) {
+      setLastParam(null);
+      return;
+    }
+    return editor.subscribe((change) => {
+      if (change.field) {
+        try {
+          setLastParam({ name: change.field.name, value: editor.getField(change.field) });
+        } catch {
+          /* field unreadable in the new data — skip */
+        }
+      }
+      forceRender();
+    });
+  }, [editor]);
+
+  // discard confirmation for paths that replace the editor contents.
+  // NOT applied to the automatic panel Program-Change refresh — the synth already changed.
+  const discardOk = (): boolean => {
+    if (!getPrefs().confirmDiscard || !editorRef.current?.dirty) return true;
+    return window.confirm('You have unsaved edits in the current program. Opening another patch will discard them. Continue?');
+  };
+  const guardedOpenInEditor = (p: Patch) => { if (discardOk()) void openPatchInEditor(p, identity, { respectForeignMode: true }); };
+  const guardedSendToSynth = (p: Patch) => {
+    const current = editorRef.current;
+    // Pushing the already-open editor contents is not a destructive replacement,
+    // even though the librarian uses this same entry point for a different patch.
+    if (current && patchesEqual(current.patch, p)) {
+      sendPatchToSynth(p);
+      return;
+    }
+    if (discardOk()) sendPatchToSynth(p);
+  };
+  const guardedRefresh = () => { if (discardOk()) void refreshEditor(); };
+  const guardedOpenEditor = () => { if (discardOk()) openEditor(); };
+
+  const restoreSession = () => {
+    if (!sessionSnapshot) return;
+    const data = sessionSnapshotBytes(sessionSnapshot);
+    if (!data || data.length !== SPEC.tables.program.size) {
+      toast('Saved session is corrupt or is not a program-sized edit buffer', 'err');
+      return;
+    }
+    const p: Patch = { kind: 'program', index: null, data };
+    // Deliberately offline: pass null identity so restoring never probes the mode
+    // or transmits anything. The explicit ⇪ synth RAM action is the only TX path.
+    void openPatchInEditor(p, null);
+    toast('Session restored locally — push to synth RAM only when ready', 'ok');
+  };
+  const discardSession = () => {
+    clearSessionSnapshot();
+    setSessionSnapshot(null);
+    toast('Browser session autosave discarded', 'info');
+  };
+
   useEffect(() => () => link.close(), [link]);
-  useEffect(() => { refreshRef.current = () => { void refreshEditor(); }; });
+  useEffect(() => { refreshRef.current = (pc?: number) => { void refreshEditor(pc); }; });
   useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
 
   // blind-unit lifeline: poll the real device mode every few seconds and show it —
@@ -415,7 +810,15 @@ export default function App() {
       if (backingUpRef.current) return; // never interleave with a bulk transfer
       try {
         const reply = await requestReply(link, req.modeState(identity.channel), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 1200);
-        if (!stop) setModeState(reply);
+        if (!stop) {
+          setModeState(reply);
+          const mode = modeFromState(reply);
+          const nonProg = mode === Mode.CombiPlay || mode === Mode.CombiEdit || mode === Mode.Multi;
+          // fetch the live patch name once per entry into a non-PROG mode; further
+          // combi changes arrive as PCs and re-fetch through the refresh path
+          if (nonProg && livePatchModeRef.current !== mode) void probeLivePatchName(mode);
+          if (!nonProg && livePatchModeRef.current !== null) { livePatchModeRef.current = null; setLivePatchName(null); }
+        }
       } catch { /* transient loss — the next tick retries */ }
     };
     void tick();
@@ -426,7 +829,11 @@ export default function App() {
   if (stage === 'unsupported') {
     return (
       <main className="app-shell narrow-shell">
-        <h1>microX editor</h1>
+        <div className="unsupported-brand">
+          <span className="hdr-wordmark">mIniX</span>{' '}
+          <span className="hdr-project">Sync project</span>
+        </div>
+        <h1>mIniX Sync project</h1>
         <p className="err">This browser does not support Web MIDI.</p>
         <p>Use Chrome, Edge, Opera or Firefox 108+ on desktop.</p>
       </main>
@@ -434,68 +841,43 @@ export default function App() {
   }
 
   const deviceMode = modeState ? modeLabel(modeFromState(modeState)) : undefined;
+  const identityText = identity ? `${identity.model} · fw ${identity.version} · ch ${identity.channel + 1}` : undefined;
+  const headerStatus: HeaderStatus = connectRunning
+    ? 'connecting'
+    : connectError
+      ? 'error'
+      : liveSync
+        ? 'live'
+        : identity
+          ? 'connected'
+          : 'offline';
+  const openSettings = (section?: SettingsSection) => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  };
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <div>
-          <h1>microX editor</h1>
-          <div className="dim tagline">offline-first librarian · RAM-safe editor · blind-unit screen</div>
-        </div>
-        <div className="topstatus">
-          {identity ? <span className="pill okpill">{identity.model} · fw {identity.version} · ch {identity.channel + 1}</span> : <span className="pill">offline</span>}
-          {deviceMode && <span className="pill">device: {deviceMode}</span>}
-          {editor?.dirty && <span className="pill warmpill">modified</span>}
-        </div>
-        <nav className="mode-switch" aria-label="editor mode">
-          <button type="button" className={viewMode === 'modern' ? 'active' : ''} onClick={() => setViewMode('modern')}>modern</button>
-          <button type="button" className={viewMode === 'classic' ? 'active' : ''} onClick={() => setViewMode('classic')}>classic LCD</button>
-        </nav>
-      </header>
+      <AppHeader
+        status={headerStatus}
+        identityText={identityText}
+        deviceMode={deviceMode}
+        patchName={livePatchName ?? (editor ? patchName(editor.patch) : undefined)}
+        editor={editor}
+        lastParam={lastParam}
+        viewMode={viewMode}
+        onViewMode={setViewMode}
+        onOpenSettings={() => openSettings()}
+      />
 
-      <section className="setup-strip">
-        {stage === 'idle' ? (
-          <>
-            <span>Connect the synth by USB or MIDI DIN, then grant MIDI access (SysEx required).</span>
-            <button type="button" onClick={enable}>Enable MIDI</button>
-          </>
-        ) : (
-          <details>
-            <summary>MIDI connection {identity ? '— connected' : '— not identified'}</summary>
-            <div className="row">
-              <label>Input
-                <select value={inId} onChange={(e) => setInId(e.target.value)}>
-                  <option value="">—</option>
-                  {inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </label>
-              <label>Output
-                <select value={outId} onChange={(e) => setOutId(e.target.value)}>
-                  <option value="">—</option>
-                  {outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </label>
-              <button type="button" disabled={!inId || !outId || busy} onClick={identify}>Identify synth</button>
-            </div>
-          </details>
-        )}
-        <details>
-          <summary>appearance</summary>
-          <ThemeSettings />
-        </details>
-        {identity && (
-          <details>
-            <summary>device actions</summary>
-            <div className="row">
-              <button type="button" disabled={busy} onClick={probeModeState}>Mode & state</button>
-              <button type="button" disabled={busy} onClick={probeCurrentProgram}>Dump current program</button>
-              {program && <button type="button" disabled={busy} onClick={openEditor}>Edit current program</button>}
-              {editor && <button type="button" disabled={busy} onClick={refreshEditor}>↻ refresh from synth</button>}
-              <button type="button" disabled={busy || backingUp} onClick={backupAll}>{backingUp ? 'Backing up…' : 'Full backup (.syx)'}</button>
-            </div>
-          </details>
-        )}
-      </section>
+      <ConnectionPanel
+        steps={connectSteps}
+        running={connectRunning}
+        error={connectError}
+        ready={connectReady && !connectError}
+        onConnect={() => void connect()}
+        onManualPorts={() => openSettings('device')}
+      />
 
       {viewMode === 'modern' ? (
         <ModernWorkspace
@@ -504,8 +886,8 @@ export default function App() {
           libraryLoading={backupLib.loading}
           libraryError={backupLib.error}
           onLoadLibrary={(file) => void backupLib.loadFile(file)}
-          onOpenInEditor={openPatchInEditor}
-          onSendToSynth={sendPatchToSynth}
+          onOpenInEditor={guardedOpenInEditor}
+          onSendToSynth={guardedSendToSynth}
           connected={!!identity}
           deviceMode={deviceMode}
           perfCC={perfCC}
@@ -516,6 +898,15 @@ export default function App() {
           onSendArpNrpn={sendArpNrpn}
           onSendArpPatternUpdates={sendArpPatternUpdates}
           onSendNote={sendNote}
+          onSendPitchBend={sendPitchBend}
+          onSendCC={sendCC}
+          seqHost={seqHost}
+          seqChannel={identity?.channel ?? 0}
+          noteOffEvents={noteOffEvents}
+          sessionRestore={!editor && !sessionBannerDismissed && sessionSnapshot?.dirty ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
+          onRestoreSession={restoreSession}
+          onDiscardSession={discardSession}
+          onDismissSessionRestore={() => setSessionBannerDismissed(true)}
         />
       ) : (
         editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
@@ -542,11 +933,52 @@ export default function App() {
         </section>
       )}
 
-      <section className="sys-modulecard bottomcard log">
-        <h3>Log</h3>
+      <details className="sys-modulecard bottomcard log log-details">
+        <summary>Log ({log.length})</summary>
         {log.length === 0 && <p className="dim">nothing yet</p>}
         {log.map((e, i) => <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>)}
-      </section>
+      </details>
+
+      <SettingsModal
+        open={settingsOpen}
+        initialSection={settingsSection}
+        onClose={() => setSettingsOpen(false)}
+        device={{
+          connected: !!identity,
+          identityText,
+          deviceMode,
+          inputs,
+          outputs,
+          inId,
+          outId,
+          onInId: setInId,
+          onOutId: setOutId,
+          busy,
+          onConnect: () => { if (discardOk()) void connect(); },
+          onIdentify: () => void identify(),
+          onModeState: () => void probeModeState(),
+          onDumpProgram: () => void probeCurrentProgram(),
+          canEditProgram: !!program,
+          onEditProgram: guardedOpenEditor,
+          canRefresh: !!editor,
+          onRefresh: guardedRefresh,
+        }}
+        backup={{
+          identified: !!identity,
+          backingUp,
+          steps,
+          backup,
+          onBackup: () => void backupAll(),
+          onDownload: downloadBackup,
+          libSource: backupLib.source,
+          libCount: backupLib.library?.patches.length ?? 0,
+          libLoading: backupLib.loading,
+          libError: backupLib.error,
+          onLoadFile: (file) => void backupLib.loadFile(file),
+        }}
+      />
+
+      <ToastStack toasts={toasts} dismiss={dismissToast} />
     </main>
   );
 }

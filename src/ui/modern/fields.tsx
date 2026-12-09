@@ -79,21 +79,35 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
   const special = ui.specials?.find(([v]) => v === value)?.[1];
   const format = (v: number) => ui.specials?.find(([x]) => x === v)?.[1] ?? `${v}${typeof ui.unit === 'string' ? ui.unit : ''}`;
   if (!compact && r.max - r.min <= 130) {
+    // column layout: label row (ellipsized text + info button) above the knob —
+    // never clipped, and the info popover must be able to escape the cell
     return (
       <span className="mfield knobfield" title={title}>
-        <Knob value={value} min={r.min} max={r.max} onChange={set} label={label} size={47} bipolar={r.min < 0} format={format} />
-        {perfHint && <InfoButton>{perfHint}</InfoButton>}
+        <span className="mflabel knoblab-row">
+          <span className="knoblab-text">{label}</span>
+          {perfHint && <InfoButton>{perfHint}</InfoButton>}
+        </span>
+        <Knob value={value} min={r.min} max={r.max} onChange={set} title={label} size={47} bipolar={r.min < 0} format={format} />
       </span>
     );
   }
+  const sliderText = special ?? format(value);
   return (
     <label className="mfield sliderfield" title={title}>
-      <span className="mflabel">{label}{perfHint && <InfoButton>{perfHint}</InfoButton>}</span>
+      <span className="mflabel"><span className="mf-text">{label}</span>{perfHint && <InfoButton>{perfHint}</InfoButton>}</span>
       <span className="mfslider"><input type="range" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} />
       <input type="number" min={r.min} max={r.max} value={value} onChange={(e) => set(Number(e.target.value))} /></span>
-      <span className="mfvalue">{special ?? format(value)}</span>
+      {sliderText !== String(value) && <span className="mfvalue">{sliderText}</span>}
     </label>
   );
+}
+
+/** Classify a field into its display band: choice controls, dense knobs, or wide sliders. */
+function bandOf(f: ParamField): 'choice' | 'knob' | 'slider' {
+  const ui = f.ui as { type: string; options?: [number, string][] };
+  if (ui.type === 'enum' || ui.type === 'note' || ui.type === 'effectType' || isOnOff(f.ui)) return 'choice';
+  const r = rangeOf(f);
+  return r.max - r.min <= 130 ? 'knob' : 'slider';
 }
 
 export function SpecModule({ editor, sections, empty = 'No mapped parameters' }: { editor: PatchEditor; sections: [string, ParamField[]][]; empty?: string }) {
@@ -101,10 +115,26 @@ export function SpecModule({ editor, sections, empty = 'No mapped parameters' }:
   if (!sections.length) return <p className="dim">{empty}</p>;
   const idx = Math.min(active, sections.length - 1);
   const [name, fields] = sections[idx]!;
+  // three readability bands per section, spec order preserved inside each band:
+  // choices (switches/enums/notes) — knobs (musical ranges) — sliders (wide ranges)
+  const choices = fields.filter((f) => bandOf(f) === 'choice');
+  const knobs = fields.filter((f) => bandOf(f) === 'knob');
+  const sliders = fields.filter((f) => bandOf(f) === 'slider');
+  const key = (f: ParamField) => `${f.id}:${f.byte}:${f.repeat ?? 0}`;
   return (
     <div className="specmodule">
       {sections.length > 1 && <nav className="minitabs">{sections.map(([s], i) => <button type="button" key={s} className={i === idx ? 'active' : ''} onClick={() => setActive(i)}>{s}</button>)}</nav>}
-      <div className="modern-fields">{fields.map((f) => <SmartField key={`${f.id}:${f.byte}:${f.repeat ?? 0}`} editor={editor} field={f} />)}</div>
+      <div className="spec-bands">
+        {choices.length > 0 && (
+          <div className="mf-band mf-band-choices">{choices.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
+        )}
+        {knobs.length > 0 && (
+          <div className="mf-band mf-band-knobs">{knobs.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
+        )}
+        {sliders.length > 0 && (
+          <div className="mf-band mf-band-sliders modern-fields">{sliders.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
+        )}
+      </div>
       <div className="dim section-count">{name}: {fields.length} parameters</div>
     </div>
   );
