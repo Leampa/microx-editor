@@ -342,3 +342,21 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
   `npx tsx tools/test-combi.ts` + `tools/test-seq.ts` pass.
 - NOT verified on hardware yet: func-41 acceptance of n,00-03 in COMBI PLAY, COMBI EDIT
   timbre numbering, and whether panel-side combi edits actually emit func 41.
+
+## Session 2026-12-09 (cont.) — combi module feedback round
+
+- Scroll snap-back bug fixed (was pre-existing in PROG too): `seqDrumKit` and the
+  per-lane resolver created a fresh kit object every render → SeqGrid's row map
+  rebuilt → `topIdx` reset to 0 on every playhead repaint. Now `seqDrumKit` is
+  memoized and combi lane kits resolve once into a `channel → kit` Map keyed on
+  the combi/library (`combiLaneKits`); SeqGrid additionally resets only when the
+  row-list CONTENT changes (`srcKey`), not on identity. Wheel scroll + position
+  now hold during playback.
+- New `SeqGrid.onRowAudition`: row labels are clickable (hover/accent style,
+  keyboard Enter/Space) → StepSequencer sends a 140 ms note-on/off on the lane's
+  own channel — in COMBI it lands on that timbre (e.g. drum kit on ch3).
+- Clarified the "prg"/program-buffer UX: the combi plays *stored* programs, so
+  the program editor in combi mode is local inspection only — controls move but
+  nothing transmits (func 41 needs PROG EDIT; the buffer isn't audible anyway).
+  Notice + button titles now say so explicitly; real sound changes need PROG
+  EDIT + Write (flash write remains out of scope on purpose).

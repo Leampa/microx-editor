@@ -121,7 +121,7 @@ export default function CombiModule({ combi, library, live, onTimbreEdit, onOpen
                     <button
                       type="button"
                       className="combi-openprog"
-                      title={`open ${slotLabelOf(prog)} in the program editor (local — the synth stays in combi mode)`}
+                      title={`inspect ${slotLabelOf(prog)} in the program editor — opens a local copy: the combi keeps playing the stored program, so edits don't reach the synth (needs PROG EDIT + Write)`}
                       onClick={() => onOpenProgram(prog)}
                     >prg</button>
                   )}
