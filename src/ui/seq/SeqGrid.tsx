@@ -62,6 +62,8 @@ export interface SeqGridProps {
   /** when set, rows render only the listed notes (e.g. the populated keys of a
    *  drum kit) with kit labels — the register window scrolls over the list */
   rowSource?: SeqRowSource | null;
+  /** clicking a row label fires this with the row's note (audition/hook for host MIDI) */
+  onRowAudition?: (note: number) => void;
 }
 
 type DragMode = 'paint' | 'erase' | 'velocity' | 'select' | 'marquee' | null;
@@ -83,6 +85,7 @@ export function SeqGrid({
   onEntryStep,
   ghostLanes = [],
   rowSource = null,
+  onRowAudition,
 }: SeqGridProps): ReactNode {
   const drag = useRef<{ mode: DragMode; startY: number; startVel: number; step: number; note: number }>({ mode: null, startY: 0, startVel: 100, step: 0, note: 0 });
   const [velEdit, setVelEdit] = useState<{ step: number; note: number; value: number } | null>(null);
@@ -118,8 +121,11 @@ export function SeqGrid({
   useEffect(() => { setTopIdx((t) => clampTop(t)); }, [clampTop, visRows]);
   const top = clampTop(topIdx);
 
-  // switching to a kit (or back) jumps the window to the top of the row list
-  useEffect(() => { setTopIdx(0); }, [srcNotes]);
+  // switching to a kit (or back) jumps the window to the top of the row list.
+  // Keyed on the note list's CONTENT — a fresh array with the same notes must
+  // not steal the user's scroll position (re-renders rebuild upstream objects).
+  const srcKey = srcNotes?.join(',') ?? null;
+  useEffect(() => { setTopIdx(0); }, [srcKey]);
 
   // wheel inside the map = scroll the register window (plain vertical wheel only —
   // horizontal/trackpad-x and browser-zoom chords pass through untouched)
@@ -316,7 +322,14 @@ export function SeqGrid({
           const grp = rowSource?.grp?.(note) ?? 0;
           return (
             <div key={note} className={`seq-row${black ? ' seq-blackrow' : ''}`}>
-              <span className="seq-rowlabel" title={rowSource ? `${noteName(note)}${grp ? ` · choke group ${grp}` : ''}` : undefined}>
+              <span
+                className={`seq-rowlabel${onRowAudition ? ' seq-audition' : ''}`}
+                role={onRowAudition ? 'button' : undefined}
+                tabIndex={onRowAudition ? 0 : undefined}
+                onClick={onRowAudition ? () => onRowAudition(note) : undefined}
+                onKeyDown={onRowAudition ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowAudition(note); } } : undefined}
+                title={`${rowSource ? `${noteName(note)}${grp ? ` · choke group ${grp}` : ''}` : noteName(note)}${onRowAudition ? ' — click to audition' : ''}`}
+              >
                 {grp ? <i className="seq-grptag" style={{ background: `hsl(${(grp * 47) % 360} 70% 45%)` }}>{grp}</i> : null}
                 {rowSource ? rowSource.label(note) : noteName(note)}
               </span>

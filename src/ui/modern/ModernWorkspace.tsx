@@ -201,31 +201,44 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const drumKitNo = editor && editor.patch.kind === 'program' && oscModeField && hiSampleField && editor.getField(oscModeField) === 2
     ? editor.getField(hiSampleField)
     : null;
-  const seqDrumKit = drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
-    ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
-    : null;
+  // memoized: a fresh object every render would invalidate SeqGrid's row map and
+  // reset its scroll position on every repaint
+  const seqDrumKit = useMemo(
+    () => (drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
+      ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
+      : null),
+    [drumKitNo],
+  );
 
   // Per-lane drum maps in COMBI mode: lane channel → timbre → its program →
   // drum program detection (OSC MODE = Drums → kit # in HI SAMPLE NO.). The kit
   // comes from the loaded backup/library; unresolved timbres (GM banks, missing
-  // backup) return null and the lane keeps the program-editor kit as fallback.
+  // backup) return null. Resolved once per combi/library change into a channel
+  // map — per-call fresh objects would bounce the grid scroll like seqDrumKit did.
   const combiTimbs = useMemo(() => (props.combi ? combiTimbres(props.combi.data) : null), [props.combi]);
   const libraryPrograms = useMemo(() => library?.patches.filter((p) => p.kind === 'program' && p.index != null) ?? [], [library]);
-  const drumKitForLane = useCallback((lane: { ch?: number }) => {
-    if (!combiTimbs) return seqDrumKit;
+  const combiLaneKits = useMemo(() => {
+    if (!combiTimbs || !oscModeField || !hiSampleField) return null;
     const globalCh = props.seqChannel ?? 0;
-    const laneCh = lane.ch ?? globalCh;
+    const kits = new Map<number, { name: string; rows: ReturnType<typeof drumKitRows> }>();
     for (const t of combiTimbs) {
-      if (t.status === 1 || timbreEffectiveChannel(t, globalCh) !== laneCh) continue;
-      if (t.programBank > 4) continue; // G/g(d) programs aren't in the backup
+      if (t.status === 1 || t.programBank > 4) continue; // Off timbre / G-g(d) programs aren't in the backup
+      const ch = timbreEffectiveChannel(t, globalCh);
+      if (ch < 0 || kits.has(ch)) continue;
       const prog = libraryPrograms.find((p) => p.index === t.programBank * 128 + t.programNo);
-      if (!prog || !oscModeField || !hiSampleField) continue;
-      if (getRaw(prog.data, oscModeField) !== 2) continue;
+      if (!prog || getRaw(prog.data, oscModeField) !== 2) continue;
       const kit = getRaw(prog.data, hiSampleField);
-      if (kit >= 0 && kit < 40) return { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) };
+      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) });
     }
-    return null;
-  }, [combiTimbs, libraryPrograms, props.seqChannel, seqDrumKit, oscModeField, hiSampleField]);
+    return kits;
+  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField]);
+  const drumKitForLane = useCallback(
+    (lane: { ch?: number }) => {
+      if (!combiLaneKits) return seqDrumKit;
+      return combiLaneKits.get(lane.ch ?? props.seqChannel ?? 0) ?? null;
+    },
+    [combiLaneKits, seqDrumKit, props.seqChannel],
+  );
   const programArpUserIndex = programArpNo == null ? null : arpUserIndexFromProgramValue(programArpNo);
 
   useEffect(() => {
@@ -325,7 +338,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           {patchIoError && <p className="err patch-io-error">{patchIoError}</p>}
           {props.deviceMode && !props.deviceMode.startsWith('PROG') && (
             <p className="dim program-foreign">
-              program edit buffer — <b>not audible while in {props.deviceMode}</b>: the {props.deviceMode.includes('COMBI') ? 'combination plays its timbres’ stored programs' : 'multi plays its parts’ stored programs'}, not this buffer. Edits here apply when the synth is back in PROG.
+              program edit buffer — <b>not audible while in {props.deviceMode}</b>: the {props.deviceMode.includes('COMBI') ? 'combination plays its timbres’ stored programs' : 'multi plays its parts’ stored programs'}, not this buffer. Controls move locally only — nothing is transmitted; to change a timbre’s sound for good, edit the program in PROG and Write it on the synth.
             </p>
           )}
           {editor ? <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} /> : <EmptyEditor />}

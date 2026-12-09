@@ -277,3 +277,8 @@
 .seq-section-add:hover, .seq-section-add.seq-chaindrop { color: var(--mx-accent); border-color: var(--mx-accent); }
 .seq-chainadd { display: inline-flex; gap: 2px; }
 .seq-chainhint { font-size: 9px; align-self: center; }
+
+/* row-label audition (click sends the note) */
+.seq-rowlabel.seq-audition { cursor: pointer; user-select: none; }
+.seq-rowlabel.seq-audition:hover { color: var(--mx-text); background: color-mix(in srgb, var(--mx-accent) 18%, var(--mx-panel)); }
+.seq-rowlabel.seq-audition:active { color: var(--mx-accent); }

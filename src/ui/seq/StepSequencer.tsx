@@ -431,6 +431,16 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   // In COMBI the kit follows the lane's timbre channel (drumKitForLane), not the editor program.
   const kitOf = (l: SeqLane, i: number) => (drumKitForLane ? drumKitForLane(l, i) : drumKit);
   const activeKit = kitOf(lane, laneIdx);
+
+  // row-label audition: short note-on/off on the lane's own channel — in COMBI
+  // that lands on the timbre the lane drives (e.g. a drum kit on ch3)
+  const auditionNote = (note: number) => {
+    const ch = (lane.ch ?? channel) & 0x0f;
+    try {
+      host.send(Uint8Array.from([0x90 | ch, note, 100]));
+      window.setTimeout(() => host.send(Uint8Array.from([0x80 | ch, note, 0])), 140);
+    } catch { /* offline host swallows sends already */ }
+  };
   const rowSource = useMemo(() => {
     if (!lane.drums || !activeKit?.rows.length) return null;
     const byNote = new Map(activeKit.rows.map((r) => [r.note, r]));
@@ -766,6 +776,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         onEntryStep={recording && !playing ? setEntryStep : undefined}
         ghostLanes={ghostLanes.filter((g) => g.audible).map((g) => ({ events: g.events, tint: g.tint }))}
         rowSource={rowSource}
+        onRowAudition={auditionNote}
       />
     </div>
   );
