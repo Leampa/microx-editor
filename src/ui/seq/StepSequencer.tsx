@@ -422,10 +422,15 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   };
 
   const anySolo = song.lanes.some((l) => l.solo);
-  const ghostLanes = song.lanes
-    .map((l, i) => ({ l, i }))
-    .filter(({ i }) => i !== laneIdx)
-    .map(({ l, i }) => ({ events: l.events, tint: i % 8, audible: laneAudible(l, anySolo) }));
+  // memoized: a fresh array every render makes SeqGrid's recenter effect refire
+  // and yank the register window back onto the note content while scrolling
+  const ghostRows = useMemo(
+    () => song.lanes
+      .map((l, i) => ({ l, i }))
+      .filter(({ l, i }) => i !== laneIdx && laneAudible(l, anySolo))
+      .map(({ l, i }) => ({ events: l.events, tint: i % 8 })),
+    [song.lanes, laneIdx, anySolo],
+  );
 
   // drum-kit row map for the active lane (when it's flagged and a kit is known).
   // In COMBI the kit follows the lane's timbre channel (drumKitForLane), not the editor program.
@@ -774,7 +779,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         rowHeight={vzoom}
         entryStep={recording && !playing ? entryStep : null}
         onEntryStep={recording && !playing ? setEntryStep : undefined}
-        ghostLanes={ghostLanes.filter((g) => g.audible).map((g) => ({ events: g.events, tint: g.tint }))}
+        ghostLanes={ghostRows}
         rowSource={rowSource}
         onRowAudition={auditionNote}
       />
