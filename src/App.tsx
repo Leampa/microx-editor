@@ -57,6 +57,7 @@ export default function App() {
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
+  const [livePatchName, setLivePatchName] = useState<string | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<BackupStepProgress[]>([]);
@@ -72,6 +73,7 @@ export default function App() {
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const pendingPcRef = useRef<number | null>(null);
   const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
+  const livePatchModeRef = useRef<number | null>(null);
   const [viewMode, setViewMode] = useState<'modern' | 'classic'>('modern');
   const [connectSteps, setConnectSteps] = useState<ConnectSteps>(freshConnectSteps);
   const [connectError, setConnectError] = useState<ConnectError | null>(null);
@@ -336,6 +338,27 @@ export default function App() {
     return live;
   };
 
+  // What is actually sounding: in COMBI/MULTI the program editor's patch name is stale,
+  // so we mirror the current combination/multi name in the header instead.
+  const probeLivePatchName = async (mode: number | null) => {
+    if (!identity || mode == null) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    const kind: 'combination' | 'multi' | null =
+      mode === Mode.CombiPlay || mode === Mode.CombiEdit ? 'combination' : mode === Mode.Multi ? 'multi' : null;
+    if (!kind) { livePatchModeRef.current = null; setLivePatchName(null); return; }
+    try {
+      const reply = await requestReply(
+        link,
+        kind === 'combination' ? req.currentCombination(identity.channel) : req.currentMulti(identity.channel),
+        (m) => m.length > 5 && m[4] === (kind === 'combination' ? Fn.CurrentCombinationDump : Fn.CurrentMultiDump),
+        3000,
+      );
+      const dump = parseDump(reply);
+      const p: Patch = { kind, index: null, data: dump.data };
+      livePatchModeRef.current = mode;
+      setLivePatchName(patchName(p));
+    } catch { /* keep the last name — next PC/poll retries */ }
+  };
+
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
   const refreshEditor = async (reselectPc?: number) => {
     if (!identity) return;
@@ -357,6 +380,7 @@ export default function App() {
         }
         if (mode !== Mode.ProgPlay && mode !== Mode.ProgEdit) {
           say(`panel switched to ${modeLabel(mode)} — respecting it; editor stays on the last program`, 'info');
+          void probeLivePatchName(mode);
           return;
         }
         if (mode === Mode.ProgEdit) {
@@ -402,14 +426,28 @@ export default function App() {
         // The editor must follow the exact bytes now audible in the synth. Previously the
         // old patch stayed open here, which left stale modified values and the old name on screen.
         void openPatchInEditor(p);
+      } else if (p.kind === 'combination' || p.kind === 'multi') {
+        // Sending the buffer alone left the combi silent until the user pressed COMBI on
+        // the panel — for a blind unit that's a dead end. Switch the synth into the
+        // matching play mode so the loaded combi/multi actually sounds. The program
+        // editor stays on the last program (live editing is program-only).
+        const target = p.kind === 'combination' ? Mode.CombiPlay : Mode.Multi;
+        say(`TX ${bytes.length} bytes — ${patchName(p)} loaded; switching to ${modeLabel(target)}…`, 'tx');
+        void (async () => {
+          const r = await ensureMode(link, identity.channel, target, { attempts: 2 });
+          if (r.ok) {
+            livePatchModeRef.current = r.mode ?? null;
+            setLivePatchName(patchName(p));
+            say(`now playing ${patchName(p)} (${modeLabel(r.mode)})`, 'ok');
+          } else {
+            say(`loaded, but mode switch failed (${r.error ?? 'no confirm'}) — press ${p.kind === 'combination' ? 'COMBI' : 'MULTI'} on the panel`, 'err');
+          }
+        })();
       } else {
-        // non-program buffers land in their own edit buffer but don't switch the
-        // synth's mode — a combi sent while in PROG play stays silent until the
-        // user presses COMBI on the panel. The editor is program-only, so don't
-        // open it (it would render the foreign buffer as garbage program fields).
+        // Other non-program buffers (drum kits, arp, global) land in their own edit
+        // buffer without a dedicated play mode to switch into.
         say(
-          `TX ${bytes.length} bytes — ${patchName(p)} loaded into the ${p.kind} edit buffer. ` +
-          `Press ${p.kind === 'combination' ? 'COMBI' : 'MULTI'} on the synth panel to hear it — ` +
+          `TX ${bytes.length} bytes — ${patchName(p)} loaded into the ${p.kind} edit buffer — ` +
           `the editor stays on the current program (live editing is program-only)`,
           'ok',
         );
@@ -756,7 +794,15 @@ export default function App() {
       if (backingUpRef.current) return; // never interleave with a bulk transfer
       try {
         const reply = await requestReply(link, req.modeState(identity.channel), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 1200);
-        if (!stop) setModeState(reply);
+        if (!stop) {
+          setModeState(reply);
+          const mode = modeFromState(reply);
+          const nonProg = mode === Mode.CombiPlay || mode === Mode.CombiEdit || mode === Mode.Multi;
+          // fetch the live patch name once per entry into a non-PROG mode; further
+          // combi changes arrive as PCs and re-fetch through the refresh path
+          if (nonProg && livePatchModeRef.current !== mode) void probeLivePatchName(mode);
+          if (!nonProg && livePatchModeRef.current !== null) { livePatchModeRef.current = null; setLivePatchName(null); }
+        }
       } catch { /* transient loss — the next tick retries */ }
     };
     void tick();
@@ -800,7 +846,7 @@ export default function App() {
         status={headerStatus}
         identityText={identityText}
         deviceMode={deviceMode}
-        patchName={editor ? patchName(editor.patch) : undefined}
+        patchName={livePatchName ?? (editor ? patchName(editor.patch) : undefined)}
         editor={editor}
         lastParam={lastParam}
         viewMode={viewMode}

@@ -280,6 +280,16 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   logs "respecting it" and returns without sending anything. Re-drive of the PC
   only happens when actually in PROG EDIT; in PROG PLAY the PC already committed
   and we go straight to the buffer re-read.
+- (this batch) Live patch name in COMBI/MULTI — the header patch chip used to stay on
+  the last program ("KOMBAT") while in combi mode. New `probeLivePatchName` requests
+  the currentCombination/currentMulti dump (fn 19/16 → 49/4a; name at data[0..15],
+  verified: "Mix it Up" on the real unit) and mirrors it in the header. Refetched on
+  each combi PC (refresh path) and once per entry into a non-PROG mode (mode poll);
+  cleared back to the editor patch name on return to PROG.
+- (this batch) `→ synth` on combination/multi now also mode-changes the synth to
+  COMBI PLAY / MULTI so the loaded patch actually sounds — before, the dump sat in
+  the combi buffer silently until the user pressed COMBI on the panel ("hace pausa
+  y no se mueve"). Other kinds (drumkit/global/arp) keep the old send-only path.
 - (this log update)
 
 ## Next session (cheap model)
