@@ -22,7 +22,7 @@ export interface ModuleDef {
   title: string;
   subtitle?: string;
   /** explanation for the header (i) popover */
-  info?: string;
+  info?: ReactNode;
   /** span the full grid width (large editors/viewers) */
   wide?: boolean;
   /** hint for a compact module; currently visual metadata only */

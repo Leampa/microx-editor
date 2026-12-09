@@ -250,6 +250,17 @@ notes after this, the next suspect is upstream: the arp consuming keys when runn
   lo +14/+15, exclusive group +28, note-on enable +29 bit2). Regen: tools/gen-drumkits.ts.
   SeqGrid's register window was refactored to index-based so a custom rowSource
   (kit rows) shares the same scroll/nav/fit math as the chromatic piano.
+- (this batch) Combi/multi → synth clarified: editBufferDump already sent the right
+  fn per kind, but openPatchInEditor then ran ensureProgEdit and mounted the combi
+  bytes in the program editor (garbage fields). Now non-program patches send the
+  dump + say "press COMBI/MULTI on the panel to hear it"; `edit` on a combi is
+  refused with an info message (editor is program-only). ModuleDef.info widened
+  to ReactNode; the seq module info now carries a compact PROG-vs-COMBI channel
+  diagram (.mx-diag) explaining timbre/channel routing for drum lanes.
+- FACT CHECK on the real backup: all-programs dump = 640 records × 444 bytes
+  (512 + 128 GM). Drum programs sit mostly at index%16==4 (A-004 "Hard Style
+  Kit" kit=6, A-148 "Standard Kit 1" kit=0). "Studio Stage EP" = A-001 Single —
+  the user's piano→drums wheel observation is just adjacent program slots.
 - (this log update)
 
 ## Next session (cheap model)

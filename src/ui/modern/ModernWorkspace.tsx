@@ -465,7 +465,18 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     {
       id: 'seq', title: 'Step sequencer', subtitle: props.connected ? 'live MIDI out' : 'offline — connect for playback', wide: true,
-      info: 'Self-contained MIDI step sequencer (see docs/step-sequencer-design.md). Playback sends notes to the synth; record arm quantizes incoming keyboard notes onto steps (overdub). Nothing is written to the synth — channel messages only. Caveat: while the arpeggiator runs, its output notes also arrive in the input stream and would be recorded.',
+      info: (
+        <>
+          <p>Self-contained MIDI step sequencer (see docs/step-sequencer-design.md). Playback sends notes to the synth; record arm quantizes incoming keyboard notes onto steps (overdub). Nothing is written to the synth — channel messages only. Caveat: while the arpeggiator runs, its output notes also arrive in the input stream and would be recorded.</p>
+          <p style={{ marginTop: 8 }}><strong>How notes reach sound:</strong></p>
+          <pre className="mx-diag">{`PROG   lanes ──► global ch ──► the program
+COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
+       lane B ──► ch2 ──► timbre2 (drum kit)
+       lane C ──► ch3 ──► timbre3 (pad …)
+       timbre = program + bank + own ch + zone`}</pre>
+          <p style={{ marginTop: 8 }}>A <strong>drum program</strong> is just a program whose oscillator mode is Drums — the `dr` toggle on a lane shows its kit's note map (real sample names + choke-group colors). In a combi, any timbre can be a drum program on its own channel — set the lane's `ch` to that timbre's channel to drive it in parallel with the melodic lanes.</p>
+        </>
+      ),
       render: () => props.seqHost ? (
         <StepSequencer
           host={props.seqHost}

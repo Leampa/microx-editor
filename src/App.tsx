@@ -275,6 +275,11 @@ export default function App() {
 
 
   const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity): Promise<boolean> => {
+    // the workspace is the program editor — combis/multis would render as garbage fields
+    if (p.kind !== 'program') {
+      say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
+      return false;
+    }
     // drop the previous editor's inbound listener before attaching a new one —
     // it lives on the shared MidiLink and would otherwise leak and double-apply
     syncUnsubRef.current?.();
@@ -352,10 +357,23 @@ export default function App() {
     try {
       const bytes = editBufferDump(p, identity.channel);
       link.send(bytes);
-      say(`TX ${bytes.length} bytes — ${patchName(p)} loaded into edit buffer`, 'tx');
-      // The editor must follow the exact bytes now audible in the synth. Previously the
-      // old patch stayed open here, which left stale modified values and the old name on screen.
-      void openPatchInEditor(p);
+      if (p.kind === 'program') {
+        say(`TX ${bytes.length} bytes — ${patchName(p)} loaded into edit buffer`, 'tx');
+        // The editor must follow the exact bytes now audible in the synth. Previously the
+        // old patch stayed open here, which left stale modified values and the old name on screen.
+        void openPatchInEditor(p);
+      } else {
+        // non-program buffers land in their own edit buffer but don't switch the
+        // synth's mode — a combi sent while in PROG play stays silent until the
+        // user presses COMBI on the panel. The editor is program-only, so don't
+        // open it (it would render the foreign buffer as garbage program fields).
+        say(
+          `TX ${bytes.length} bytes — ${patchName(p)} loaded into the ${p.kind} edit buffer. ` +
+          `Press ${p.kind === 'combination' ? 'COMBI' : 'MULTI'} on the synth panel to hear it — ` +
+          `the editor stays on the current program (live editing is program-only)`,
+          'ok',
+        );
+      }
     } catch (e) {
       say(`send failed: ${(e as Error).message}`, 'err');
     }
