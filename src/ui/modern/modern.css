@@ -293,3 +293,23 @@
 .combi-zoneedit { display: inline-flex; gap: 2px; }
 .combi-zoneedit select, .combi-zoneedit input { max-width: 58px; font-size: 8px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
 .combi-table select { font-size: 8px; max-width: 72px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-prog select { font-size: 10.5px; max-width: 320px; width: 100%; padding: 2px 4px; }
+.combi-prog { min-width: 200px; }
+.combi-volcell { display: inline-flex; align-items: center; gap: 5px; }
+.combi-ms { display: inline-flex; flex-direction: column; gap: 2px; }
+.combi-msbtn {
+  width: 15px; height: 13px; padding: 0;
+  font-size: 8px; font-weight: 800; line-height: 1;
+  font-family: inherit; cursor: pointer;
+  color: var(--dim);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-module-border);
+  border-radius: 3px;
+}
+.combi-msbtn:hover { border-color: var(--mx-accent); color: var(--mx-text); }
+.combi-msbtn-mute-on {
+  color: #fff; background: #b3231e; border-color: #b3231e;
+}
+.combi-msbtn-solo-on {
+  color: #1a1a1a; background: #e8b400; border-color: #e8b400;
+}

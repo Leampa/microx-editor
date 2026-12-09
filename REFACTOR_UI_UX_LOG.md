@@ -441,3 +441,21 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
 
 Verification: npm run build + lint (only the known pre-existing diagnostics)
 + test-combi + test-seq pass.
+
+### Combi module: timbre mute/solo + program-name space fix (user feedback)
+
+- The compact-select CSS rule (max-width 72px for ch/st/arp pickers) was
+  overriding the program picker's 240px — program names truncated to ~8
+  chars. Scoped fix: .combi-prog select now gets 10.5px font, 320px max
+  width, full cell width.
+- Mute/solo per timbre implemented through the STATUS param (n,03 — one of
+  the four TABLE 5 subs accepted in COMBI PLAY): M stores the timbre's
+  previous status and switches it Off, restoring on un-mute; S switches
+  every other sounding timbre Off and restores all statuses on un-solo.
+  Memories live in component state since the dump round-trips through the
+  synth. M renders red while active, S amber — vertical square pair beside
+  the volume slider per user request.
+- Also answered: PAN value 00 = RND — random per-note stereo placement.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.
