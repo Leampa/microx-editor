@@ -347,12 +347,24 @@ console.log('recorder durations');
   const old = JSON.stringify({ v: 2, length: 8, stepsPerBeat: 4, lanes: [{ name: 'A', events: {} }, { name: 'B', events: {} }], mode: 'song', chain: [{ lane: 1, repeats: 3 }] });
   const mig = parseSong(old);
   check('old {lane} blocks migrate to {lanes:[...]}', mig?.chain?.[0]?.lanes.join() === '1' && mig.chain[0]!.repeats === 3);
+
+  // empty-lane sections are legal rests; section names round-trip
+  const rests: SeqSong = {
+    length: 8, stepsPerBeat: 4,
+    lanes: [{ name: 'A', events: { 0: [{ note: 60, velocity: 100, gate: 1 }] } }],
+    mode: 'song',
+    chain: [{ lanes: [0], repeats: 1, name: 'intro' }, { lanes: [], repeats: 2 }],
+  };
+  check('empty-lane section merges to silence (rest)', chainBlockPattern(rests, rests.chain![1]!).events[0] === undefined && Object.keys(chainBlockPattern(rests, rests.chain![1]!).events).length === 0);
+  const r2 = parseSong(serializeSong(rests));
+  check('section name survives serialization', r2?.chain?.[0]?.name === 'intro');
+  check('rest section survives normalization', r2?.chain?.[1]?.lanes.length === 0 && r2.chain[1]!.repeats === 2);
 }
 
 // ---- song-mode chain positions ---------------------------------------------------------------
 {
   console.log('chain');
-  const chain = [{ lane: 0, repeats: 2 }, { lane: 1, repeats: 1 }, { lane: 2, repeats: 3 }];
+  const chain = [{ lanes: [0], repeats: 2 }, { lanes: [1], repeats: 1 }, { lanes: [2], repeats: 3 }];
   let pos = chainStart(chain)!;
   const seq: number[] = [pos.entry];
   for (let i = 0; i < 7; i++) { pos = chainAdvance(chain, pos); seq.push(pos.entry); }
