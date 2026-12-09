@@ -55,9 +55,9 @@ export class SeqEngine {
   /** absolute time of the next step boundary */
   private nextStepTime = 0;
   /** pending note-offs: sorted by time */
-  private offs: { time: number; note: number }[] = [];
+  private offs: { time: number; note: number; ch: number }[] = [];
   /** currently sounding notes, for stop() cleanup */
-  private active = new Set<number>();
+  private active = new Set<string>(); // 'note:ch' — lanes may use different channels
   private timer: ReturnType<typeof setInterval> | null = null;
   private stepListeners = new Set<(step: number, absoluteStep: number, time: number) => void>();
 
@@ -152,8 +152,9 @@ export class SeqEngine {
   /** silence every sounding note immediately and clear pending offs */
   private panic(): void {
     const now = this.host.now();
-    for (const note of this.active) {
-      this.host.send(Uint8Array.from([0x80 | this.channel, note, 0]), now);
+    for (const key of this.active) {
+      const [note, ch] = key.split(':').map(Number);
+      this.host.send(Uint8Array.from([0x80 | ch!, note, 0]), now);
     }
     this.active.clear();
     this.offs = [];
@@ -181,11 +182,13 @@ export class SeqEngine {
       // a still-pending off for this pitch belongs to an earlier, overlapping gate —
       // drop it or it would cut the new note short (consecutive same-pitch gates tie)
       this.offs = this.offs.filter((o) => !(o.note === n.note && o.time > t));
-      this.host.send(Uint8Array.from([0x90 | this.channel, n.note, n.velocity]), t);
-      this.active.add(n.note);
+      // lane channels: a note may carry its own channel (COMBI timbres), else the engine's
+      const ch = n.ch != null ? n.ch & 0x0f : this.channel;
+      this.host.send(Uint8Array.from([0x90 | ch, n.note, n.velocity]), t);
+      this.active.add(`${n.note}:${ch}`);
       const offTime = t + n.gate * this.stepMs;
       // insert sorted by time
-      const entry = { time: offTime, note: n.note };
+      const entry = { time: offTime, note: n.note, ch };
       const idx = this.offs.findIndex((o) => o.time > offTime);
       if (idx === -1) this.offs.push(entry);
       else this.offs.splice(idx, 0, entry);
@@ -197,8 +200,8 @@ export class SeqEngine {
       const off = this.offs.shift()!;
       // only release notes no newer on has retriggered — check if the same note
       // is scheduled to sound again before this off (same-step retrigger overlap)
-      this.host.send(Uint8Array.from([0x80 | this.channel, off.note, 0]), off.time);
-      this.active.delete(off.note);
+      this.host.send(Uint8Array.from([0x80 | off.ch, off.note, 0]), off.time);
+      this.active.delete(`${off.note}:${off.ch}`);
     }
   }
 

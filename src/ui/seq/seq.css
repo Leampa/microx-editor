@@ -173,3 +173,29 @@
   border: 1px solid var(--mx-module-border); border-radius: 3px; padding: 2px 5px; max-width: 120px;
 }
 .seq-importlbl { cursor: pointer; display: inline-flex; align-items: center; }
+
+/* lanes */
+.seq-lanebar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.seq-lane {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 7px;
+  border: 1px solid var(--mx-module-border); border-radius: 3px; background: transparent;
+  color: var(--mx-text); font-size: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.05em;
+}
+.seq-lane.seq-active { border-color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 18%, transparent); }
+.seq-lane .seq-lanedot { width: 5px; height: 5px; border-radius: 50%; background: var(--mx-accent-2); }
+.seq-lane.seq-muted { opacity: 0.45; }
+.seq-lane .seq-minibtn {
+  font-size: 8px; padding: 0 3px; line-height: 12px; border-radius: 2px;
+  border: 1px solid var(--mx-module-border); background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer;
+}
+.seq-lane .seq-minibtn.seq-on { background: var(--mx-accent-2); color: var(--mx-panel); border-color: var(--mx-accent-2); }
+.seq-lane .seq-minibtn.seq-solo-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.seq-lane select { font-size: 8px; padding: 0 1px; max-width: 40px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.seq-ghost { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 1px; border: 1px dashed color-mix(in srgb, var(--mx-text) 30%, transparent); pointer-events: none; z-index: 1; opacity: 0.5; }
+.seq-ghost-1 { border-color: color-mix(in srgb, var(--mx-accent-2) 60%, transparent); }
+.seq-ghost-2 { border-color: color-mix(in srgb, #5aa9e6 55%, transparent); }
+.seq-ghost-3 { border-color: color-mix(in srgb, #e6a55a 55%, transparent); }
+.seq-ghost-4 { border-color: color-mix(in srgb, #8fd48f 55%, transparent); }
+.seq-ghost-5 { border-color: color-mix(in srgb, #c98fd4 55%, transparent); }
+.seq-ghost-6 { border-color: color-mix(in srgb, #d4d48f 55%, transparent); }
+.seq-ghost-7 { border-color: color-mix(in srgb, #8fd4c9 55%, transparent); }

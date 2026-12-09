@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, type SeqPattern } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, type SeqPattern } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -283,6 +283,42 @@ console.log('recorder durations');
   assert(step0.length === 3 && step0.includes(60) && step0.includes(64) && step0.includes(67),
     `all three chord tones survive one batched pass (got [${step0}])`);
   engine.dispose();
+}
+
+
+// ---- lanes: merge, mute/solo, channel stamping, v1 migration --------------------------------
+{
+  console.log('lanes');
+  const song = emptySong(16, 4);
+  song.lanes[0]!.events = { 0: [{ note: 60, velocity: 100, gate: 1 }] };
+  song.lanes.push({ name: 'B', ch: 5, events: { 0: [{ note: 64, velocity: 90, gate: 1 }], 4: [{ note: 65, velocity: 80, gate: 1 }] } });
+  song.lanes.push({ name: 'C', muted: true, events: { 0: [{ note: 67, velocity: 70, gate: 1 }] } });
+
+  let merged = mergeSong(song);
+  check('audible lanes merge — muted lane excluded',
+    merged.events[0]!.length === 2 && merged.events[4]!.length === 1);
+  check('lane channel stamped on merged notes',
+    merged.events[0]!.find((n) => n.note === 64)?.ch === 5 && merged.events[0]!.find((n) => n.note === 60)?.ch === undefined);
+
+  song.lanes[2]!.muted = false;
+  song.lanes[1]!.solo = true;
+  merged = mergeSong(song);
+  check('solo: only soloed lanes play',
+    merged.events[0]!.length === 1 && merged.events[0]![0]!.note === 64);
+  song.lanes[1]!.solo = false;
+  merged = mergeSong(song);
+  check('unsolo restores all unmuted lanes', merged.events[0]!.length === 3);
+
+  const ser = serializeSong(song);
+  const back = parseSong(ser);
+  check('song roundtrip preserves lanes + flags',
+    back?.lanes.length === 3 && back.lanes[1]!.ch === 5 && notesAt({ length: 16, stepsPerBeat: 4, events: back.lanes[1]!.events }, 4)[0]?.note === 65);
+
+  // v1 single-map file migrates to lane A
+  const v1 = JSON.stringify({ v: 1, length: 8, stepsPerBeat: 4, events: { 2: [{ note: 62, velocity: 100, gate: 1 }] } });
+  const migrated = parseSong(v1);
+  check('v1 file migrates to a one-lane song',
+    migrated?.lanes.length === 1 && migrated.lanes[0]!.name === 'A' && (migrated.lanes[0]!.events[2]?.[0]?.note === 62));
 }
 
 console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine + recorder checks passed');
