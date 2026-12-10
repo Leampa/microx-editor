@@ -55,6 +55,10 @@ interface ArpLiveInput {
   deviceMode?: string;
   /** whether this offline viewer pattern is the user pattern currently assigned to the running program */
   patternMatchesProgram?: boolean;
+  /** what the program actually plays (e.g. "Preset-4", "U045") — for the mismatch banner */
+  runningPatternLabel?: string;
+  /** what this grid is showing (e.g. "U001") */
+  viewedPatternLabel?: string;
 }
 
 interface Props {
@@ -576,6 +580,21 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
           <button onClick={() => setZoom((z) => clamp(z + 4, 8, 48))} title="zoom in">+</button>
         </span>
       </div>
+
+      {live?.patternMatchesProgram === false && (
+        <div className="arp-mismatch-banner" role="alert">
+          <strong>⚠ not the running pattern</strong>
+          <span>
+            this grid edits {live.viewedPatternLabel ?? 'the displayed pattern'} but the program plays{' '}
+            <strong>{live.runningPatternLabel ?? 'a different pattern'}</strong>
+            {live.runningPatternLabel?.startsWith('Preset')
+              ? ' — a read-only ROM preset that cannot be edited or even dumped, on any unit'
+              : ''}.
+            Grid edits change memory you cannot hear. Fix: enable <em>auto assign</em> and pick the pattern here,
+            or press <em>use program …</em> above to edit the one actually assigned.
+          </span>
+        </div>
+      )}
 
       {pattern.toneMode === 1 && (
         <div className="arp-fixedtones" title="Fixed Note rows are absolute pitches stored in the pattern. This is the key difference used by drum/rhythm patterns.">

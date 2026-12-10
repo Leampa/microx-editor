@@ -424,7 +424,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ),
     },
     {
-      id: 'combi', title: 'Combination', wide: true,
+      id: 'combi', title: 'Combination', wide: true, badge: 'beta',
       subtitle: props.combi ? String.fromCharCode(...props.combi.data.slice(0, 16)).trimEnd() : 'no combi on synth',
       info: 'The combination currently sounding on the synth, one row per timbre. Program, pan, volume and status edit live via PARAMETER CHANGE in both combi modes (TABLE 5, verified in COMBI PLAY); channel, zones, transpose and arp assign unlock in COMBI EDIT (TABLE 2 subs, ids 1-8 — not yet verified on hardware). The "prg" button opens a timbre\'s program in the program editor without leaving combi mode. The ARP panel drives the combi\'s two arpeggiators live (tempo, run, pattern, resolution, octave, sort/latch/keysync/kbd); "grid" opens the selected user pattern in the Arpeggiator module.',
       render: () => (
@@ -529,7 +529,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     { id: 'arp', title: 'Arpeggiator', render: () => editor ? <div><SpecModule editor={editor} sections={[...group('ARPEGGIATOR PARAMETERS'), ['C-knob stored controls', params.filter((f) => ['Arp.Gate Control', 'Arp.Velocity Control', 'Arp.Length Control'].includes(f.name))]]} /></div> : <EmptyEditor /> },
     {
-      id: 'arpview', title: 'Arp pattern grid', subtitle: arpPatch ? `${arpPatch.index ?? 0} · offline` : 'needs backup', wide: true,
+      id: 'arpview', title: 'Arp pattern grid', subtitle: arpPatch ? `${arpPatch.index ?? 0} · offline` : 'needs backup', wide: true, badge: 'beta',
       render: () => arpPatch ? (
         <div>
           <div className="arp-browserbar">
@@ -591,13 +591,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               nrpnVelocity: props.arpCtl.velocity,
               deviceMode: props.deviceMode,
               patternMatchesProgram: programArpNo != null ? programArpUserIndex === arpPatch.index : undefined,
+              runningPatternLabel: programArpNo != null ? arpProgramValueLabel(programArpNo) : undefined,
+              viewedPatternLabel: `U${String(arpPatch.index ?? 0).padStart(3, '0')}`,
             }}
           />
         </div>
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },
     {
-      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true,
+      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true, badge: 'dev',
       render: () => (
         <ArpTestKeyboard
           onSendNote={props.onSendNote}
