@@ -664,6 +664,10 @@
   grid-column: 1 / -1;
   min-height: 44px;
 }
+.set-layout-span2 {
+  grid-column: span 2;
+  min-height: 44px;
+}
 .set-layout-hidden {
   opacity: 0.52;
   border-style: dashed;
@@ -739,6 +743,17 @@
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+  border: 1px solid var(--mx-module-border);
+  background: none;
+  border-radius: 4px;
+  padding: 1px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.set-layout-span:hover,
+.set-layout-span:focus-visible {
+  color: var(--mx-accent);
+  border-color: var(--mx-accent);
 }
 .set-layout-title {
   min-width: 0;
@@ -945,3 +960,9 @@
   border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 10px; font-size: 11px;
 }
 .set-importlbl:hover { border-color: var(--mx-accent); }
+
+/* session activity log inside Settings → Device */
+.set-log { max-height: 220px; overflow-y: auto; border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 6px; font: 10px/1.5 ui-monospace, Menlo, monospace; background: color-mix(in srgb, var(--mx-panel) 60%, transparent); }
+.set-log .line.tx { color: var(--mx-accent); }
+.set-log .line.err { color: var(--mx-danger); }
+.set-log .line.ok { color: var(--mx-ok, #6fd08c); }

@@ -109,7 +109,7 @@ export function AppHeader(props: AppHeaderProps): ReactNode {
   return (
     <header className={`hdr${compact ? ' compact' : ''}`}>
       <div className="hdr-brand">
-        <span className="hdr-wordmark">mIniX</span>
+        <span className="hdr-wordmark">microX</span>
         <span className="hdr-project">Sync project</span>
         <span className="hdr-tagline">offline-first librarian · RAM-safe editor · blind-unit screen</span>
       </div>

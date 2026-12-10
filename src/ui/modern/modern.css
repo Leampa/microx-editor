@@ -249,3 +249,160 @@
 .lib-fav:focus-visible { outline: 2px solid var(--mx-focus-ring, var(--accent)); outline-offset: 1px; }
 .lib-favnote { font-size: 10px; margin-top: 8px; }
 .lib-favtab { letter-spacing: 0.02em; }
+
+/* combination module — one row per timbre */
+.combi-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.combi-name { letter-spacing: .08em; text-transform: uppercase; }
+.combi-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.combi-table th { text-align: left; color: var(--dim); font-weight: 600; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; padding: 2px 6px 4px 2px; }
+.combi-table td { padding: 3px 6px 3px 2px; border-top: 1px solid color-mix(in srgb, var(--dim) 22%, transparent); }
+.combi-table tr.combi-off td:not(.combi-voltd) { opacity: .45; }
+.combi-tno { font-weight: 800; color: var(--dim); }
+.combi-prog select { max-width: 240px; width: 100%; }
+.combi-progname { white-space: nowrap; }
+.combi-ref { color: var(--dim); font-weight: 700; }
+.combi-slider { display: inline-flex; align-items: center; gap: 6px; }
+.combi-slider input[type="range"] { width: 72px; }
+.combi-val { min-width: 34px; font-variant-numeric: tabular-nums; }
+.combi-openprog { font-size: 10px; padding: 1px 7px; }
+.combi-foot { margin-top: 8px; font-size: 10px; }
+
+/* combination arpeggiator panel */
+.combi-arp { margin-top: 8px; border-top: 1px solid var(--mx-module-border); padding-top: 6px; }
+.combi-arp-common { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 9px/1 ui-monospace, Menlo, monospace; }
+.combi-arp-common > strong { font-size: 9px; letter-spacing: 0.08em; color: var(--mx-dim); }
+.combi-arp-units { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.combi-arpunit { border: 1px solid var(--mx-module-border); border-radius: 4px; background: color-mix(in srgb, var(--mx-panel) 60%, transparent); }
+.combi-arpunit-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-bottom: 1px solid var(--mx-module-border); font: 9px/1 ui-monospace, Menlo, monospace; }
+.combi-arpunit-body { padding: 5px 6px; display: flex; flex-direction: column; gap: 4px; }
+.combi-arprow { display: flex; align-items: center; gap: 6px; font: 9px/1 ui-monospace, Menlo, monospace; color: var(--mx-dim); }
+.combi-arprow > span:first-child { flex: 0 0 42px; }
+.combi-arprow select { flex: 1 1 auto; min-width: 0; font-size: 9px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-arpflags { display: flex; gap: 4px; }
+.combi-arptoggle { font: 8px/1 ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--mx-module-border); background: var(--mx-panel); color: var(--mx-dim); cursor: pointer; }
+.combi-arptoggle.on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
+.combi-arptoggle:disabled { opacity: 0.35; cursor: default; }
+.combi-arpassign { color: var(--mx-accent); font-weight: 600; }
+.combi-arpinfo { font-size: 8px; }
+
+/* compact arp units + edit-mode zone inputs */
+.combi-arpunit-body { padding: 4px 5px; gap: 3px; }
+.combi-arpcompact { gap: 10px; }
+.combi-arpcompact label { display: inline-flex; align-items: center; gap: 4px; }
+.combi-arpcompact select { max-width: 52px; }
+.combi-zoneedit { display: inline-flex; gap: 2px; }
+.combi-zoneedit select, .combi-zoneedit input { max-width: 58px; font-size: 8px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-table select { font-size: 8px; max-width: 72px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.combi-prog select { font-size: 10.5px; max-width: 320px; width: 100%; padding: 2px 4px; }
+.combi-prog { min-width: 200px; }
+.combi-volcell { display: inline-flex; align-items: center; gap: 5px; }
+.combi-ms { display: inline-flex; flex-direction: column; gap: 2px; }
+.combi-msbtn {
+  width: 15px; height: 13px; padding: 0;
+  font-size: 8px; font-weight: 800; line-height: 1;
+  font-family: inherit; cursor: pointer;
+  color: var(--dim);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-module-border);
+  border-radius: 3px;
+}
+.combi-msbtn:hover { border-color: var(--mx-accent); color: var(--mx-text); }
+.combi-msbtn-mute-on {
+  color: #fff; background: #c62824; border-color: #e04038;
+  box-shadow: 0 0 5px rgb(198 40 36 / 0.8);
+}
+.combi-msbtn-solo-on {
+  color: #1a1a1a; background: #f0be00; border-color: #ffd638;
+  box-shadow: 0 0 5px rgb(240 190 0 / 0.8);
+}
+.combi-panslider { position: relative; }
+.combi-panslider::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 0.5px);
+  top: 2px; bottom: 2px;
+  width: 1px;
+  background: color-mix(in srgb, var(--dim) 55%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.combi-panslider input[type='range'] { position: relative; z-index: 2; }
+.combi-rndbtn {
+  padding: 1px 4px;
+  font-size: 7.5px; font-weight: 800; letter-spacing: .04em;
+  font-family: inherit; cursor: pointer;
+  color: var(--dim);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-module-border);
+  border-radius: 3px;
+}
+.combi-rndbtn:hover { border-color: var(--mx-accent); color: var(--mx-text); }
+.combi-rndbtn-on {
+  color: #fff; background: var(--mx-accent); border-color: var(--mx-accent);
+}
+
+/* master volume — panel-style big rotary with radial tick ring */
+.mvol-root { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 8px 2px 6px; }
+.mvol-btns { display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+.mvol-btn {
+  padding: 5px 9px;
+  font-size: 9px; font-weight: 800; letter-spacing: .08em;
+  font-family: inherit; cursor: pointer;
+  color: var(--dim);
+  background: var(--mx-panel);
+  border: 1px solid var(--mx-module-border);
+  border-radius: 4px;
+}
+.mvol-btn:hover:not(:disabled) { border-color: var(--mx-accent); color: var(--mx-text); }
+.mvol-btn:disabled { opacity: .45; cursor: default; }
+.mvol-btn-sus-on {
+  color: #fff; background: #c62824; border-color: #e04038;
+  box-shadow: 0 0 6px rgb(198 40 36 / 0.8);
+}
+.mvol-btn-panic:active { color: #fff; background: var(--mx-accent); border-color: var(--mx-accent); }
+.mvol-knobwrap { position: relative; display: inline-flex; padding: 12px; }
+.mvol-ticks { position: absolute; inset: 0; pointer-events: none; }
+.mvol-tick {
+  position: absolute; left: 50%; top: 50%;
+  width: 2px; height: 7px; margin: -3.5px 0 0 -1px;
+  background: color-mix(in srgb, var(--dim) 70%, transparent);
+  border-radius: 1px;
+}
+.mvol-note { font-size: 10px; letter-spacing: .04em; text-align: center; }
+
+/* beta/dev module badges */
+.mx-badge {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+.mx-badge-beta {
+  color: #e8b400;
+  border: 1px solid color-mix(in srgb, #e8b400 65%, transparent);
+  background: color-mix(in srgb, #e8b400 12%, transparent);
+}
+.mx-badge-dev {
+  color: var(--dim);
+  border: 1px solid var(--mx-module-border);
+  background: color-mix(in srgb, var(--dim) 10%, transparent);
+}
+
+/* arp grid: prominent not-the-running-pattern banner */
+.arp-mismatch-banner {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  margin: 6px 0;
+  border: 1px solid #e8b400;
+  border-radius: 5px;
+  background: color-mix(in srgb, #e8b400 13%, transparent);
+  color: var(--mx-text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.arp-mismatch-banner strong { color: #e8b400; white-space: nowrap; }

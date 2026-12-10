@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Knob } from '../design/Knob';
 import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
 import type { Patch } from '../../core/model';
-import { Fn, parseDump, splitSyx } from '../../core/sysex';
+import { Fn, Mode, parseDump, splitSyx } from '../../core/sysex';
 import { ModuleGrid, type ModuleDef } from '../system/ModuleGrid';
 import { InfoButton } from '../system/controls';
 import Librarian from '../Librarian';
@@ -14,6 +16,9 @@ import PerfCcRail from './PerfCcRail';
 import ArpTestKeyboard from './ArpTestKeyboard';
 import { JoystickPad } from './JoystickPad';
 import { StepSequencer } from '../seq/StepSequencer';
+import CombiModule from './CombiModule';
+import { combiTimbres, timbreEffectiveChannel, type CombiArpGroup } from '../../core/combi';
+import { getRaw } from '../../core/fields';
 import { drumKitName, drumKitRows } from '../../core/drumkits';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
@@ -27,7 +32,9 @@ export const MODERN_LAYOUT_KEY = 'modern-v2';
 /** static module list (id/title/width) — used by Settings → Workspace for the layout map */
 export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow?: boolean; defaultHidden?: boolean }[] = [
   { id: 'program', title: 'Program', wide: true },
+  { id: 'combi', title: 'Combination', wide: true },
   { id: 'joystick', title: 'Joystick / XY', narrow: true },
+  { id: 'master', title: 'Master volume', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
   { id: 'osc2', title: 'Oscillator 2' },
   { id: 'filter1', title: 'Filter 1' },
@@ -64,6 +71,20 @@ export interface ModernWorkspaceProps {
   onSendToSynth: (p: Patch) => void;
   connected: boolean;
   deviceMode?: string;
+  /** live combination edit buffer mirror (null unless the synth is in a combi mode) */
+  combi?: Patch | null;
+  /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
+  combiLive?: boolean;
+  /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
+  combiEditLive?: boolean;
+  /** user-initiated verified hop between COMBI PLAY and COMBI EDIT */
+  onCombiModeChange?: (mode: Mode) => void;
+  onCombiTimbreEdit?: (timbre: number, sub: number, value: number) => void;
+  /** CC7 master volume — sent on every sounding channel (combi timbres / global) */
+  onMasterVolume?: (value: number) => void;
+  /** any master CC (sustain 64, all-notes-off 123…) — same channel targeting as master volume */
+  onMasterCC?: (cc: number, value: number) => void;
+  onCombiArpEdit?: (group: CombiArpGroup, sub: number, value: number) => void;
   perfCC: Record<number, number>;
   arpCtl: Record<string, number>;
   notesIn: Record<number, { velocity: number; channel: number; at: number }>;
@@ -86,6 +107,72 @@ export interface ModernWorkspaceProps {
 }
 
 /** Modular modern editor: synthesis blocks as independently arrangeable modules. */
+/** Big-panel-style master volume knob + performance buttons — CC senders. The knob
+ *  displays full scale with a dash until first touched (the synth's CC7 state is not
+ *  readable). Sustain is a latching CC64 toggle; panic is a momentary all-notes-off. */
+function MasterVolume({ connected, onSend, onSendCC }: {
+  connected: boolean;
+  onSend?: (value: number) => void;
+  onSendCC?: (cc: number, value: number) => void;
+}): ReactNode {
+  const [value, setValue] = useState(127);
+  const [touched, setTouched] = useState(false);
+  const [sustain, setSustain] = useState(false);
+  const enabled = connected && !!onSend;
+  const send = (v: number) => {
+    setValue(v);
+    if (!touched) setTouched(true);
+    onSend?.(v);
+  };
+  return (
+    <div className="mvol-root">
+      <div className="mvol-knobwrap">
+        <Knob
+          value={value}
+          min={0}
+          max={127}
+          size={72}
+          label="volume"
+          format={(v) => (touched ? String(v) : '—')}
+          defaultValue={127}
+          disabled={!enabled}
+          onChange={send}
+          title="CC7 master volume — drag vertically (coarse) or horizontally (fine)"
+        />
+        <span className="mvol-ticks" aria-hidden="true">
+          {Array.from({ length: 11 }, (_, i) => (
+            <span key={i} className="mvol-tick" style={{ transform: `rotate(${-135 + i * 27}deg) translateY(-48px)` }} />
+          ))}
+        </span>
+      </div>
+      <div className="mvol-btns">
+        <button
+          type="button"
+          className={`mvol-btn${sustain ? ' mvol-btn-sus-on' : ''}`}
+          disabled={!enabled}
+          aria-pressed={sustain}
+          title="sustain pedal — latching CC64 on every sounding channel (for playing without a pedal)"
+          onClick={() => {
+            const next = !sustain;
+            setSustain(next);
+            onSendCC?.(64, next ? 127 : 0);
+          }}
+        >SUS</button>
+        <button
+          type="button"
+          className="mvol-btn mvol-btn-panic"
+          disabled={!enabled}
+          title="panic — all notes off (CC123) on every sounding channel, for stuck notes"
+          onClick={() => onSendCC?.(123, 0)}
+        >PANIC</button>
+        <span className="dim mvol-note">
+          {connected ? (touched ? `CC7 ${value}` : 'full') : 'offline'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const { editor, library } = props;
   const fallbackEditor = useMemo(() => new PatchEditor({ kind: 'program', index: null, data: new Uint8Array(SPEC.tables.program.size) }), []);
@@ -101,6 +188,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const arps = useMemo(() => library?.patches.filter((p) => p.kind === 'arpPattern') ?? [], [library]);
   const arpBase = arps.find((p) => p.index === arpIndex) ?? arps[0] ?? null;
   const arpPatch = arpBase ? arpEdits[patchKey(arpBase)] ?? arpBase : null;
+  /** Hardware-verified: func 6D pattern writes are silently discarded in COMBI/MULTI/GLOBAL — they land only in PROG modes. */
+  const arpWritesBlocked = !!props.deviceMode && !props.deviceMode.startsWith('PROG');
   useEffect(() => { if (arpIndex == null && arps[0]?.index != null) setArpIndex(arps[0].index!); }, [arps, arpIndex]);
   const setArpPatch = (p: Patch) => setArpEdits((x) => ({ ...x, [patchKey(p)]: p }));
   const revertArpPatch = () => {
@@ -192,9 +281,44 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const drumKitNo = editor && editor.patch.kind === 'program' && oscModeField && hiSampleField && editor.getField(oscModeField) === 2
     ? editor.getField(hiSampleField)
     : null;
-  const seqDrumKit = drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
-    ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
-    : null;
+  // memoized: a fresh object every render would invalidate SeqGrid's row map and
+  // reset its scroll position on every repaint
+  const seqDrumKit = useMemo(
+    () => (drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
+      ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
+      : null),
+    [drumKitNo],
+  );
+
+  // Per-lane drum maps in COMBI mode: lane channel → timbre → its program →
+  // drum program detection (OSC MODE = Drums → kit # in HI SAMPLE NO.). The kit
+  // comes from the loaded backup/library; unresolved timbres (GM banks, missing
+  // backup) return null. Resolved once per combi/library change into a channel
+  // map — per-call fresh objects would bounce the grid scroll like seqDrumKit did.
+  const combiTimbs = useMemo(() => (props.combi ? combiTimbres(props.combi.data) : null), [props.combi]);
+  const libraryPrograms = useMemo(() => library?.patches.filter((p) => p.kind === 'program' && p.index != null) ?? [], [library]);
+  const combiLaneKits = useMemo(() => {
+    if (!combiTimbs || !oscModeField || !hiSampleField) return null;
+    const globalCh = props.seqChannel ?? 0;
+    const kits = new Map<number, { name: string; rows: ReturnType<typeof drumKitRows> }>();
+    for (const t of combiTimbs) {
+      if (t.status === 1 || t.programBank > 4) continue; // Off timbre / G-g(d) programs aren't in the backup
+      const ch = timbreEffectiveChannel(t, globalCh);
+      if (ch < 0 || kits.has(ch)) continue;
+      const prog = libraryPrograms.find((p) => p.index === t.programBank * 128 + t.programNo);
+      if (!prog || getRaw(prog.data, oscModeField) !== 2) continue;
+      const kit = getRaw(prog.data, hiSampleField);
+      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) });
+    }
+    return kits;
+  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField]);
+  const drumKitForLane = useCallback(
+    (lane: { ch?: number }) => {
+      if (!combiLaneKits) return seqDrumKit;
+      return combiLaneKits.get(lane.ch ?? props.seqChannel ?? 0) ?? null;
+    },
+    [combiLaneKits, seqDrumKit, props.seqChannel],
+  );
   const programArpUserIndex = programArpNo == null ? null : arpUserIndexFromProgramValue(programArpNo);
 
   useEffect(() => {
@@ -294,7 +418,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           {patchIoError && <p className="err patch-io-error">{patchIoError}</p>}
           {props.deviceMode && !props.deviceMode.startsWith('PROG') && (
             <p className="dim program-foreign">
-              program edit buffer — <b>not audible while in {props.deviceMode}</b>: the {props.deviceMode.includes('COMBI') ? 'combination plays its timbres’ stored programs' : 'multi plays its parts’ stored programs'}, not this buffer. Edits here apply when the synth is back in PROG.
+              program edit buffer — <b>not audible while in {props.deviceMode}</b>: the {props.deviceMode.includes('COMBI') ? 'combination plays its timbres’ stored programs' : 'multi plays its parts’ stored programs'}, not this buffer. Controls move locally only — nothing is transmitted; to change a timbre’s sound for good, edit the program in PROG and Write it on the synth.
             </p>
           )}
           {editor ? <SpecModule editor={editor} sections={group('COMMON PARAMETERS')} /> : <EmptyEditor />}
@@ -302,9 +426,32 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ),
     },
     {
+      id: 'combi', title: 'Combination', wide: true, badge: 'beta',
+      subtitle: props.combi ? String.fromCharCode(...props.combi.data.slice(0, 16)).trimEnd() : 'no combi on synth',
+      info: 'The combination currently sounding on the synth, one row per timbre. Program, pan, volume and status edit live via PARAMETER CHANGE in both combi modes (TABLE 5, verified in COMBI PLAY); channel, zones, transpose and arp assign unlock in COMBI EDIT (TABLE 2 subs, ids 1-8 — not yet verified on hardware). The "prg" button opens a timbre\'s program in the program editor without leaving combi mode. The ARP panel drives the combi\'s two arpeggiators live (tempo, run, pattern, resolution, octave, sort/latch/keysync/kbd); "grid" opens the selected user pattern in the Arpeggiator module.',
+      render: () => (
+        <CombiModule
+          combi={props.combi ?? null}
+          library={library}
+          live={!!props.combiLive}
+          editLive={!!props.combiEditLive}
+          onTimbreEdit={props.onCombiTimbreEdit}
+          onArpEdit={props.onCombiArpEdit}
+          onOpenProgram={props.onOpenInEditor}
+          onOpenArp={(idx) => { setFollowProgramArp(false); setArpIndex(idx); }}
+          onModeChange={props.onCombiModeChange}
+        />
+      ),
+    },
+    {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
       info: 'Virtual performance joystick. X is 14-bit pitch bend, Y+ is CC1 and Y− is CC2. These are channel messages only — they never edit the program or write flash.',
       render: () => <JoystickPad connected={props.connected} onSendPitchBend={props.onSendPitchBend} onSendCC={props.onSendCC} />,
+    },
+    {
+      id: 'master', title: 'Master volume', narrow: true,
+      info: 'Software master volume — CC7 on every sounding channel: each combi timbre\'s own channel (Off timbres skipped) or the global channel outside combis. The panel\'s physical VOLUME knob is analog and not MIDI-controllable, so this is the performance master. Starts at full and only transmits when touched — the synth\'s current CC7 state is not readable.',
+      render: () => <MasterVolume connected={props.connected} onSend={props.onMasterVolume} onSendCC={props.onMasterCC} />,
     },
     {
       id: 'osc1', title: 'Oscillator 1',
@@ -384,7 +531,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     { id: 'arp', title: 'Arpeggiator', render: () => editor ? <div><SpecModule editor={editor} sections={[...group('ARPEGGIATOR PARAMETERS'), ['C-knob stored controls', params.filter((f) => ['Arp.Gate Control', 'Arp.Velocity Control', 'Arp.Length Control'].includes(f.name))]]} /></div> : <EmptyEditor /> },
     {
-      id: 'arpview', title: 'Arp pattern grid', subtitle: arpPatch ? `${arpPatch.index ?? 0} · offline` : 'needs backup', wide: true,
+      id: 'arpview', title: 'Arp pattern grid', subtitle: arpPatch ? `${arpPatch.index ?? 0} · offline` : 'needs backup', wide: true, badge: 'beta',
       render: () => arpPatch ? (
         <div>
           <div className="arp-browserbar">
@@ -401,7 +548,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               {arps.map((p) => <option key={p.index ?? 0} value={p.index ?? 0}>U{String(p.index ?? 0).padStart(3, '0')} · {String.fromCharCode(...p.data.slice(0, 16)).trimEnd()}</option>)}
             </select>
             <label className="arp-follow" title="When enabled, choosing a user pattern writes the program PATTERN NO. parameter in RAM so you can hear it immediately. This never writes flash."><input type="checkbox" checked={autoAssignArp} onChange={(e) => setAutoAssignArp(e.target.checked)} /> auto assign</label>
-            <label className="arp-follow" title="Hardware-validated func 6D live editing. Grid edits are transmitted to the user pattern in the synth's volatile memory so the next arp cycle changes immediately. This is not flash Write; power off discards it unless you write on the synth."><input type="checkbox" checked={liveWriteArp} disabled={!props.connected} onChange={(e) => setLiveWriteArp(e.target.checked)} /> live write</label>
+            <label className="arp-follow" title="Hardware-verified func 6D live editing — lands only in PROG modes: the firmware ACKs but silently discards pattern writes in COMBI/MULTI/GLOBAL. Grid edits go to the user pattern's volatile memory; structural edits may need a retrigger. This is not flash Write; power off discards it unless you write on the synth."><input type="checkbox" checked={liveWriteArp} disabled={!props.connected} onChange={(e) => setLiveWriteArp(e.target.checked)} /> live write</label>
             {arpBase && arpEdits[patchKey(arpBase)] && <button type="button" onClick={revertArpPatch} title="Discard this pattern's local edits. If live write is on, transmits the inverse func-6D changes so the synth returns to the backup copy in RAM.">revert backup</button>}
             {programArpNo != null && (
               <>
@@ -417,10 +564,17 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               </>
             )}
             {liveWriteArp ? (
-              <span className="arp-livewrite-banner" role="status">
-                <span className="arp-livewrite-icon" aria-hidden="true">⚠</span>
-                <span><strong>LIVE WRITE</strong> · volatile RAM only — not flash Write. Structural tone-cell edits may need &lsquo;restart arp&rsquo; or a retrigger before you hear them.</span>
-              </span>
+              arpWritesBlocked ? (
+                <span className="arp-livewrite-banner" role="status">
+                  <span className="arp-livewrite-icon" aria-hidden="true">⛔</span>
+                  <span><strong>WRITES BLOCKED — {props.deviceMode}</strong> · hardware-verified firmware gate: pattern writes are silently discarded outside PROG modes. Edits stay local; nothing is transmitted.</span>
+                </span>
+              ) : (
+                <span className="arp-livewrite-banner" role="status">
+                  <span className="arp-livewrite-icon" aria-hidden="true">⚠</span>
+                  <span><strong>LIVE WRITE</strong> · volatile RAM only — not flash Write. Structural tone-cell edits may need &lsquo;restart arp&rsquo; or a retrigger before you hear them.</span>
+                </span>
+              )
             ) : (
               <span className="dim">user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM</span>
             )}
@@ -428,7 +582,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           <ArpPatternViewer
             patch={arpPatch}
             onPatchChange={setArpPatch}
-            onLiveEdit={liveWriteArp ? (updates) => props.onSendArpPatternUpdates(arpPatch.index ?? 0, updates) : undefined}
+            onLiveEdit={liveWriteArp && !arpWritesBlocked ? (updates) => props.onSendArpPatternUpdates(arpPatch.index ?? 0, updates) : undefined}
             live={{
               events: props.noteOnEvents,
               inputNotes: webNotes,
@@ -446,13 +600,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               nrpnVelocity: props.arpCtl.velocity,
               deviceMode: props.deviceMode,
               patternMatchesProgram: programArpNo != null ? programArpUserIndex === arpPatch.index : undefined,
+              runningPatternLabel: programArpNo != null ? arpProgramValueLabel(programArpNo) : undefined,
+              viewedPatternLabel: `U${String(arpPatch.index ?? 0).padStart(3, '0')}`,
             }}
           />
         </div>
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },
     {
-      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true,
+      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true, badge: 'dev',
       render: () => (
         <ArpTestKeyboard
           onSendNote={props.onSendNote}
@@ -489,6 +645,7 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
           noteOffEvents={props.noteOffEvents}
           channel={props.seqChannel ?? 0}
           drumKit={seqDrumKit}
+          drumKitForLane={drumKitForLane}
           initialTempo={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           tempoValue={editor && arpTempoField ? editor.getField(arpTempoField) : undefined}
           onTempoChange={editor && arpTempoField ? (bpm) => {

@@ -312,3 +312,299 @@ Not pushed. Requires explicit user approval; only `origin UXRefactor`.
 5. Drag modules, keyboard reorder (focus grip + arrows), hide/show, reset layout; reload persists.
 6. Arp grid live write / restart arp unchanged.
 7. Themes white/black/night, compact density, 1280/1024/768 widths.
+
+## Session 2026-12-09 — Combination mini-editor (branch `feaeture/CombinationAndDetails`)
+
+- `src/core/combi.ts` (new): TABLE-2 timbre codec — `readTimbre`/`combiTimbres` decode the
+  8×28-byte blocks at offset 128 (bank A-E/G/g(d), ch 0-15/16=Gbl, status INT/Off/EXT/EX2,
+  vol, pan RND/L..C..R, transpose, detune int16, portamento, zones, arp assign, bus).
+  `applyTimbreParam` mirrors subs 00-03 onto dump bytes; `combiTimbreParamChange` emits
+  func 41 — **COMBI PLAY ids are timbre 0-7 (TABLE 5), COMBI EDIT ids are 1-8 (TABLE 2,
+  paper-verified only — probe before trusting)**. `bankProgramValue(bank,prog)=bank*128+prog`
+  (0..0x2FF; g(d)=6 is not encodable).
+- `tools/test-combi.ts` (new): verified against the owner's real all-combis capture
+  ("Groovy Monsters" T1=D069/gbl/INT, T6=E020/ch3, T8=Off) — all pass.
+- `App.tsx`: `activeCombi` state — populated everywhere the live-name probe ran before
+  (entry to combi mode, combi PCs, `→ synth` on a combi); cleared on PROG/MULTI return.
+  New `combiTimbreEdit(timbre, sub, value)`: local mirror always, func 41 only when
+  MODE & STATE says combi — no mode forcing. Inbound func 41 in combi modes mirrors
+  panel-side timbre edits (subs 00-03) back into the module.
+- `src/ui/modern/CombiModule.tsx` + module `combi` (wide, after Program): 8-row timbre
+  table — program select resolved against the loaded backup (fallback `D069`-style ref),
+  ch, status, vol, pan editable when `combiLive`; transpose/key/vel zones read-only;
+  `prg` opens the timbre's program in the editor (respectForeignMode keeps combi mode).
+- `StepSequencer`: new `drumKitForLane` prop — per-lane kit resolution takes precedence
+  over the editor-program kit (null = no kit, `dr` disabled). ModernWorkspace resolves
+  lane.ch → timbre on that channel (16=Gbl follows global) → its program (banks A-E
+  only, via backup) → OSC MODE=Drums → DRUM_KITS[HI SAMPLE NO.]. Setting a lane's
+  channel onto a drum timbre auto-flags `dr`.
+- Verify: `npm run build` PASS; `npm run lint` unchanged (only the known tools/hw error);
+  `npx tsx tools/test-combi.ts` + `tools/test-seq.ts` pass.
+- NOT verified on hardware yet: func-41 acceptance of n,00-03 in COMBI PLAY, COMBI EDIT
+  timbre numbering, and whether panel-side combi edits actually emit func 41.
+
+## Session 2026-12-09 (cont.) — combi module feedback round
+
+- Scroll snap-back bug fixed (was pre-existing in PROG too): `seqDrumKit` and the
+  per-lane resolver created a fresh kit object every render → SeqGrid's row map
+  rebuilt → `topIdx` reset to 0 on every playhead repaint. Now `seqDrumKit` is
+  memoized and combi lane kits resolve once into a `channel → kit` Map keyed on
+  the combi/library (`combiLaneKits`); SeqGrid additionally resets only when the
+  row-list CONTENT changes (`srcKey`), not on identity. Wheel scroll + position
+  now hold during playback.
+- New `SeqGrid.onRowAudition`: row labels are clickable (hover/accent style,
+  keyboard Enter/Space) → StepSequencer sends a 140 ms note-on/off on the lane's
+  own channel — in COMBI it lands on that timbre (e.g. drum kit on ch3).
+- Clarified the "prg"/program-buffer UX: the combi plays *stored* programs, so
+  the program editor in combi mode is local inspection only — controls move but
+  nothing transmits (func 41 needs PROG EDIT; the buffer isn't audible anyway).
+  Notice + button titles now say so explicitly; real sound changes need PROG
+  EDIT + Write (flash write remains out of scope on purpose).
+
+## Session 2026-12-09 (scroll fix round 2)
+
+- Scroll still snapped back after the kit-identity fix: the real culprit was
+  SeqGrid's contentCenter effect depending on the ghostLanes prop, which
+  StepSequencer rebuilt as a fresh array every render. Every playhead repaint
+  refired it, re-centering whenever the window held no note rows (could not
+  reach empty kit regions). ghostRows is now memoized on [song.lanes, laneIdx,
+  anySolo]; the effect only runs on actual content/lane/kit changes.
+- Researched arp->drums: microX arp patterns are real step sequencers
+  (TABLE 8: Preset 0-4 + U000-U250 editable; 48 steps x 12 tones with
+  PITCH OFFSET/GATE/VELOCITY/FLAM/tone-enable bits; TONE MODE=Fixed Note maps
+  tones to absolute notes = a drum grid). Dumps via func 0x10/0x69, edits via
+  func 0x6D; combi-level arp A/B assign + pattern/tempo params live in
+  TABLE 5 (08-0B,xx) and combi TABLE 2 ~offset 96+. Viable future features:
+  combi arp control panel + arp pattern editor (seq-style grid).
+
+## Session 2026-12-09 (combi arp panel)
+
+- combi.ts: parsed the combi-level arpeggiator block (TABLE 2 offsets 79,
+  94-117) — combiArp() returns tempo/sw/runA/runB, gate/vel/len knob ctrls and
+  both 10-byte arp units (pattern, octave|res packed byte, gate, velocity,
+  swing, sort|latch|keySync|keyboard flags, key/vel zones). Verified against
+  the real backup: "Groovy Monsters" runs arp A on Preset-4 (T4) and arp B on
+  U163 in Step mode — the drum grid driving timbres 6-8.
+- applyCombiArpParam() mirrors arp params into dump bytes; combiArpParamChange()
+  sends func 41 with mode-shifted group ids (PLAY 08/09/0A, EDIT 09/0A/0B —
+  sub numbers are shared). combiArpGroupFromId() decodes inbound ids.
+- App.tsx: combiArpEdit mirrors + transmits only in confirmed combi modes;
+  in COMBI PLAY unit subs are gated to TABLE 5's whitelist (pattern, res,
+  octave, sort, latch, keySync, kbd) — others log "needs COMBI EDIT".
+  Inbound func 41 on arp ids mirrors back into activeCombi.
+- CombiModule: new "arp" column (assign badge per timbre, read-only — byte
+  +19 needs COMBI EDIT n,27) + ARP panel: on/off, tempo, gate/vel/len knob
+  ctrls, per-unit A/B cards with run toggle, pattern select (Preset-0-4 +
+  U000-U215 with backup names), res/oct/flag toggles, read-only gate/vel/
+  swing, and a "grid" button jumping to the Arpeggiator module (stops
+  follow-program-arp, selects the user pattern).
+- Hardware pending: whether the unit accepts 08-0A func-41 in COMBI PLAY for
+  all whitelisted subs; NAC behavior on pattern values > 0xDC (U215).
+
+## Session 2026-12-09 (combi edit params + housekeeping)
+
+- COMBI EDIT timbre params enabled: applyTimbreEditParam() covers TABLE 2 subs
+  04+ — channel (n,04), transpose (n,0A), detune (n,0B), zones (n,1F/22/23/26),
+  arp assign (n,27), portamento, bend range, sends, bus, drumkit IFX. CombiModule
+  makes ch/arp/trnsp/key zone/vel zone editable only when the synth is in
+  COMBI EDIT (combiEditLive); in COMBI PLAY they stay read-only and outbound
+  sub>3 writes are dropped with a notice. Inbound func-41 mirror now dispatches
+  subs<=3 to the play writer and 04+ to the edit writer. Hardware-verify
+  pending (ids 1-8, NAC behavior).
+- ARP panel per user feedback: common knobs reordered gate/vel/len/tempo to
+  match the panel's realtime-controls strip (tempo last); unit cards compacted
+  (res+oct+flags on one row).
+- Housekeeping: removed the "live validation / diagnostic test panel" details
+  block; the session log moved out of the main view into Settings →
+  Device/MIDI ("Activity log" subhead, scrollable).
+
+## Session 2026-12-09 (combi PLAY/EDIT mode hop)
+
+- COMBI EDIT is not a mode button on the microX panel: page 0 of combination
+  mode is PLAY and pages 1+ are EDIT — blind PAGE+ navigation on a dead-screen
+  unit. CombiModule now has a "→ EDIT"/"→ PLAY" button in its header that
+  sends a user-initiated MODE CHANGE (func 4E) verified through MODE & STATE
+  (ensureMode retry loop), then re-reads the combi so the module reflects the
+  edit buffer with TABLE 2 func-41 addressing (ids 1-8). User-initiated only —
+  nothing automatic, respecting the golden rule.
+
+### Width-adjustable module spans (user feedback: librarian next to arp)
+
+- ModuleGrid layout store gains per-module column span overrides (1 = one
+  column, 2 = two columns, 3 = full row), persisted with order/hidden in the
+  same localStorage payload; `setModuleSpan` clears the override when cycling
+  back to the module def default so future def changes still win.
+- Settings → Workspace layout map: the static "wide" badge is now a width
+  button cycling 1 col → 2 col → full per tile; tiles render span-accurate.
+- New `.mx-grid-cell-span2` (collapses to full row under 900px) in design.css
+  and `.set-layout-span2` in shell.css.
+
+Verification: npm run build + lint (only the known pre-existing diagnostics)
++ test-combi + test-seq pass.
+
+### Combi module: timbre mute/solo + program-name space fix (user feedback)
+
+- The compact-select CSS rule (max-width 72px for ch/st/arp pickers) was
+  overriding the program picker's 240px — program names truncated to ~8
+  chars. Scoped fix: .combi-prog select now gets 10.5px font, 320px max
+  width, full cell width.
+- Mute/solo per timbre implemented through the STATUS param (n,03 — one of
+  the four TABLE 5 subs accepted in COMBI PLAY): M stores the timbre's
+  previous status and switches it Off, restoring on un-mute; S switches
+  every other sounding timbre Off and restores all statuses on un-solo.
+  Memories live in component state since the dump round-trips through the
+  synth. M renders red while active, S amber — vertical square pair beside
+  the volume slider per user request.
+- Also answered: PAN value 00 = RND — random per-note stereo placement.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.
+
+### Master volume module (yapa item 3)
+
+- New narrow module "Master volume": panel-style big rotary (86px) with a
+  radial tick ring like the microX VOLUME knob. Sends CC7 on every sounding
+  channel — in a combi each timbre's own channel (Off timbres skipped, Gbl
+  resolves to the device channel), otherwise just the global channel.
+  Channel messages only; no mode requirements.
+- The knob displays full scale with a dash until first touched (the synth's
+  current CC7 state is not readable), then transmits absolute values.
+  The physical VOLUME knob on the panel is analog and not MIDI-controllable,
+  so this is the software master for live work.
+- Hardware reference photos archived in docs/design/hardware-ref/ for the
+  upcoming microX-skin theme work.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi + test-seq pass.
+
+### Classic mode: ClickPoint navigation pad (yapa item 2)
+
+- Hardware-style 4-way ClickPoint cluster in the classic-mode panel strip:
+  circular pad with up/down (cursor move), left/right (value decrement/
+  increment), center press (boolean toggle, Enter semantics) — flanked by
+  EXIT (close page menu) and MENU (page menu toggle) buttons, mirroring the
+  panel layout EXIT/CANCEL • ClickPoint • MENU/OK.
+- Maps directly onto the existing keyboard-navigation functions (no synthetic
+  events). Skeuomorphic styling: radial-gradient black pad, inset shadows,
+  press feedback. The pad cannot drive the real panel — the X50 MIDI imp has
+  no remote button emulation — it navigates the replica LCD only.
+- Note discovered this session: the microX White/Black hardware themes and
+  red-LCD token system already exist and are selectable in Settings.
+
+Verification: npm run build passes.
+
+### Feedback round: M/S visibility, pan center detent + RND, sustain/panic
+
+- M/S buttons looked washed out when active because the muted row dims every
+  td to opacity .45 (opacity compositing cannot be undone per-child). The
+  volume/mute cell is now exempt and the active states are brighter with a
+  glow: M red, S amber.
+- Pan: center detent snaps 61-67 to exact C (64), a center tick line marks
+  the middle of the slider, and an RND toggle button right of the value
+  switches random pan (00) on/off without dragging to the extreme.
+- Master volume module reworked to a horizontal layout (knob left, buttons
+  right) with two performance buttons: SUS — latching CC64 sustain toggle
+  for pedal-free playing — and PANIC — momentary CC123 all-notes-off for
+  stuck notes. Both reuse the master-volume channel targeting (every
+  sounding combi timbre channel, or the global channel outside combis)
+  through a generalized onMasterCC handler.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.
+
+### Publication polish: mismatch banner + beta/dev module badges
+
+- Arp grid: the small "not the running pattern" chip is now a prominent
+  amber banner across the grid top, naming what the grid edits vs what the
+  program actually plays (e.g. Preset-4 = read-only ROM, cannot even be
+  dumped). Root-caused the user-reported confusion with Studio Stage EP:
+  the program uses Preset-4 while the grid was editing U001 — func 6D
+  transmits fine in PROG EDIT (no NACs in the activity log), the link
+  between edited object and assigned pattern was simply absent.
+- Module badges: ModuleCard/ModuleGrid support a small pill next to the
+  title. Marked: Combination = beta (COMBI EDIT subs unverified on
+  hardware), Arp pattern grid = beta (hardware-validated live write but
+  with trigger-time caveats), Test keyboard = dev.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.
+
+### HARDWARE VERIFICATION SESSION (live, guided) — combi func 41 findings
+
+Setup: microX in COMBI PLAY on "Groovy Monsters", sxprobe driving func 41
+writes, verification by re-dumping the current combi and diffing parsed
+fields (ACK alone never trusted).
+
+**FINDING 1 — COMBI PLAY accepts the FULL timbre/arp sub range, far beyond
+TABLE 5.** Verified landed in the re-dump: tempo, runB, arp resolution,
+octave — and the supposedly EDIT-only params: arp gate (09,03), swing
+(09,05), arp top key (09,0A), timbre transpose (00,0A) and timbre channel
+(00,04). TABLE 5's short list describes what the PANEL exposes in play
+pages, not what the MIDI parser accepts. Consequence: the combi module
+can expose every timbre/arp field as editable in COMBI PLAY — the PLAY/
+EDIT editing distinction is unnecessary for func 41.
+
+**FINDING 2 — ACK vs NAC is a reliable signal for combi writes.** Invalid
+sub (7F) and bogus id both get NAC `24 01`; valid writes get ACK `23` AND
+land in the dump. Every func 41 elicits exactly one response.
+
+**FINDING 3 — COMBI EDIT requires its own numbering (ids 1-8) and PLAY
+numbering is SILENTLY IGNORED there** (id0 sub02 in EDIT: ACK but no
+change — the classic fake-ACK trap). With EDIT numbering id1, channel/
+transpose/arpAssign all landed — repo constants match TABLE 2 exactly
+(keyTop=n,1F byte+21, keyBottom=n,22 byte+22, velTop=n,23, velBottom=n,26,
+arpAssign=n,27).
+
+**FINDING 4 — remote MODE CHANGE (4E) verified working both directions**
+(COMBI PLAY ↔ EDIT) via MODE & STATE re-read.
+
+Practical conclusion: since PLAY accepts everything with ids 0-7/08-0A,
+the combi editor does not need COMBI EDIT at all for func-41 work. The
+mode-aware numbering in the app is still required for the EDIT case.
+
+### Test 4 — func 6D (arp pattern writes) mode dependency — DEFINITIVE RESULT
+
+Experiment: sacrificial pattern U215 ("Dr-GetDown" — RAM-only writes, power-cycle restores),
+latched arp running, single-write probes with immediate re-dump verification (memory truth,
+not ACK — ACKs are meaningless: every single write in every mode was ACKed, including the
+inert ones).
+
+**RESULT: func 6D is mode-gated by the firmware — pattern-object edits only apply in PROG modes:**
+
+| mode            | write lands in memory | audible effect |
+|-----------------|----------------------|----------------|
+| COMBI PLAY      | NO (re-dump unchanged) | none — user-verified, loop never changed |
+| COMBI EDIT      | NO (re-dump unchanged) | none — not even after retrigger |
+| GLOBAL          | NO                   | — |
+| **PROG PLAY**   | **YES** (LENGTH 4→8 verified in dump) | — |
+| **PROG EDIT**   | **YES** (LENGTH 32→4 verified in dump) | — |
+
+Consequences:
+1. **The original "hardware-validated live write" claim was real but mode-scoped** — it was
+   validated in PROG EDIT. ACKs were never proof; only re-dumps are.
+2. **In combi context the arp pattern grid (func 6D live write) is INERT** — the firmware
+   silently discards it (with ACK!). What the user heard changing in combi sessions was the
+   func-41 arp *control* params (resolution/octave/swing/gate/tempo — the dual-arp panel),
+   which DO apply live in combi, verified in Test 1. Pattern-grid workflow for combi users:
+   hop to a PROG mode, edit the U-pattern there (lands + audible if the program uses it),
+   return — or accept the edit as silent object editing for later use.
+3. The PROG EDIT "clear cells does nothing" mystery from the user report is fully explained
+   WITHOUT any func-6D failure: "Studio Stage EP" uses Preset-4 (ROM, undumpable, uneditable).
+   Writes to U001 were landing all along — the synth just wasn't playing U001.
+4. Tone-bit param numbering: contiguous 0x0A+tone (T0=0A … T11=15) per repo constant — the
+   TABLE 8 layout reading (TONE8-11 first) is a red herring; the probe writes used the repo
+   numbering and landed byte-correctly in PROG modes (LENGTH write verification sufficient).
+5. Live-vs-trigger for step cells remains partially open (length/type behave trigger-time per
+   earlier research); not retested — the mode gate was the dominating factor all along.
+
+Incidental findings:
+- midimsg listen requires NUMERIC quiet-seconds arg (a bareword silently kills the listener).
+- syxtool with many messages is slow (per-message reply wait) — bursts need timeout 0 or batching.
+- Panel emits spontaneous func 41 group 0x0B messages (unidentified — possibly realtime-control
+  or octave-related) — worth decoding later for mirror completeness.
+- COMBI PLAY accepts the full func-41 sub range (Test 1) but NOT func 6D — the mode gate is
+  per-function, not global.
+
+Restorations performed: LENGTH back to 32 (verified ACK in PROG EDIT where writes land),
+arp switch/tempo/runB back to baseline, T1 program/volume restored after Test 3 scrubbing,
+synth back in COMBI PLAY. U215 burst writes never landed (dead modes) — no cleanup needed.
