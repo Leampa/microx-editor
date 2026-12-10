@@ -188,6 +188,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const arps = useMemo(() => library?.patches.filter((p) => p.kind === 'arpPattern') ?? [], [library]);
   const arpBase = arps.find((p) => p.index === arpIndex) ?? arps[0] ?? null;
   const arpPatch = arpBase ? arpEdits[patchKey(arpBase)] ?? arpBase : null;
+  /** Hardware-verified: func 6D pattern writes are silently discarded in COMBI/MULTI/GLOBAL — they land only in PROG modes. */
+  const arpWritesBlocked = !!props.deviceMode && !props.deviceMode.startsWith('PROG');
   useEffect(() => { if (arpIndex == null && arps[0]?.index != null) setArpIndex(arps[0].index!); }, [arps, arpIndex]);
   const setArpPatch = (p: Patch) => setArpEdits((x) => ({ ...x, [patchKey(p)]: p }));
   const revertArpPatch = () => {
@@ -546,7 +548,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               {arps.map((p) => <option key={p.index ?? 0} value={p.index ?? 0}>U{String(p.index ?? 0).padStart(3, '0')} · {String.fromCharCode(...p.data.slice(0, 16)).trimEnd()}</option>)}
             </select>
             <label className="arp-follow" title="When enabled, choosing a user pattern writes the program PATTERN NO. parameter in RAM so you can hear it immediately. This never writes flash."><input type="checkbox" checked={autoAssignArp} onChange={(e) => setAutoAssignArp(e.target.checked)} /> auto assign</label>
-            <label className="arp-follow" title="Hardware-validated func 6D live editing. Grid edits are transmitted to the user pattern in the synth's volatile memory so the next arp cycle changes immediately. This is not flash Write; power off discards it unless you write on the synth."><input type="checkbox" checked={liveWriteArp} disabled={!props.connected} onChange={(e) => setLiveWriteArp(e.target.checked)} /> live write</label>
+            <label className="arp-follow" title="Hardware-verified func 6D live editing — lands only in PROG modes: the firmware ACKs but silently discards pattern writes in COMBI/MULTI/GLOBAL. Grid edits go to the user pattern's volatile memory; structural edits may need a retrigger. This is not flash Write; power off discards it unless you write on the synth."><input type="checkbox" checked={liveWriteArp} disabled={!props.connected} onChange={(e) => setLiveWriteArp(e.target.checked)} /> live write</label>
             {arpBase && arpEdits[patchKey(arpBase)] && <button type="button" onClick={revertArpPatch} title="Discard this pattern's local edits. If live write is on, transmits the inverse func-6D changes so the synth returns to the backup copy in RAM.">revert backup</button>}
             {programArpNo != null && (
               <>
@@ -562,10 +564,17 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               </>
             )}
             {liveWriteArp ? (
-              <span className="arp-livewrite-banner" role="status">
-                <span className="arp-livewrite-icon" aria-hidden="true">⚠</span>
-                <span><strong>LIVE WRITE</strong> · volatile RAM only — not flash Write. Structural tone-cell edits may need &lsquo;restart arp&rsquo; or a retrigger before you hear them.</span>
-              </span>
+              arpWritesBlocked ? (
+                <span className="arp-livewrite-banner" role="status">
+                  <span className="arp-livewrite-icon" aria-hidden="true">⛔</span>
+                  <span><strong>WRITES BLOCKED — {props.deviceMode}</strong> · hardware-verified firmware gate: pattern writes are silently discarded outside PROG modes. Edits stay local; nothing is transmitted.</span>
+                </span>
+              ) : (
+                <span className="arp-livewrite-banner" role="status">
+                  <span className="arp-livewrite-icon" aria-hidden="true">⚠</span>
+                  <span><strong>LIVE WRITE</strong> · volatile RAM only — not flash Write. Structural tone-cell edits may need &lsquo;restart arp&rsquo; or a retrigger before you hear them.</span>
+                </span>
+              )
             ) : (
               <span className="dim">user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM</span>
             )}
@@ -573,7 +582,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
           <ArpPatternViewer
             patch={arpPatch}
             onPatchChange={setArpPatch}
-            onLiveEdit={liveWriteArp ? (updates) => props.onSendArpPatternUpdates(arpPatch.index ?? 0, updates) : undefined}
+            onLiveEdit={liveWriteArp && !arpWritesBlocked ? (updates) => props.onSendArpPatternUpdates(arpPatch.index ?? 0, updates) : undefined}
             live={{
               events: props.noteOnEvents,
               inputNotes: webNotes,
