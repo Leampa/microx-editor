@@ -608,3 +608,61 @@ Incidental findings:
 Restorations performed: LENGTH back to 32 (verified ACK in PROG EDIT where writes land),
 arp switch/tempo/runB back to baseline, T1 program/volume restored after Test 3 scrubbing,
 synth back in COMBI PLAY. U215 burst writes never landed (dead modes) — no cleanup needed.
+
+---
+
+## SESSION HANDOFF — pre-deploy phase (written 2026-12-07, post-merge of PR #2)
+
+Branch merged to main. Product decisions from the user:
+- **The repo stays PRIVATE** — the app is distributed as a deployed web page, not as open source.
+- **Ko-fi page for tips** — monetization is tip-based, no paywall.
+- Next session goal: **deploy the web app** + polish + outreach strategy.
+
+### 1. Deploy work items (next session priority)
+- Hosting: static SPA, no backend. Web MIDI requires HTTPS + Chrome/Edge. Options with a
+  private repo: Vercel/Netlify/Cloudflare Pages free tier connected to the private GitHub
+  repo, or manual `vite build` + drag-drop deploy. Decide with the user.
+- The deployed page needs first-run content: what is this, browser requirements (Chrome/Edge,
+  Web MIDI permission), how to connect the microX (USB, no drivers), the dead-screen value prop.
+- Meta/SEO/Open Graph tags + favicon — needed for forum link previews before posting anywhere.
+- Optional: custom domain, privacy-respecting analytics (or none).
+- IMPORTANT trademark caution raised honestly: "microX" is a Korg registered trademark.
+  The in-app wordmark now says microX — for a PUBLIC product page, the safer framing is a
+  distinct product name ("mIniX Sync" or similar) + "an editor for the Korg microX" as the
+  descriptor. User's call, but flag before public launch.
+
+### 2. Visual polish pending ("mejorar el sass")
+- General styling pass: spacing, consistency, density.
+- Optional deeper skeuomorphic hardware theme (photos archived in docs/design/hardware-ref/).
+  Base hardware themes already exist (microX White/Black/Night + LCD/accent tokens in Settings).
+- Check the deployed first impression as a landing: the app IS the landing — consider a small
+  welcome/onboarding overlay for first-time visitors.
+
+### 3. Outreach strategy pending ("alcance en foros")
+To design next session. Raw material:
+- The killer hook: **the microX screen failure is a well-known failure mode** — a dead screen
+  makes the synth nearly uneditable, and this app IS the display. Target: microX/X50 owners,
+  a small but passionate niche.
+- Channels: r/synthesizers, r/Korg, r/musicproduction (mind self-promo rules — some require
+  participation history or specific threads), Gearspace, KorgForums.com, Modwiggler, synth
+  Facebook groups, synth Discords. A short demo video/GIF is close to mandatory before posting.
+- Message angles: (a) dead-screen rescue story, (b) zero-install browser tool, USB plug-and-play,
+  (c) the reverse-engineering story — hardware-verified behavior nobody documented before
+  (func-41 combi editability in PLAY, func-6D mode gating, panel func-41 mirror), (d) free,
+  Ko-fi tips only.
+- Ko-fi page: user creates it; deploy page links to it.
+
+### 4. Feature backlog (post-deploy unless user reprioritizes)
+1. Export seq lane → U-pattern (write rhythm into the synth itself).
+2. Undo/redo visible buttons (core already transmits undo/redo).
+3. Compare A/B + reset in program editor.
+4. Pads 4×4 in arp module; inbound func-6D sync; MULTI mode editor.
+5. Inbound func-41 mirror leveraging panel-emitted messages (Test 3 proved viability —
+   incl. octave-button group 0x0B messages, user-confirmed as octave shifts).
+6. Hardware verifications left: power-cycle persistence of remote PROG EDIT, CC70-79 neutral
+   values for PERF rail reset.
+
+### 5. Session-state notes
+- Local main is even with origin (PR #2 merged). Branch feaeture/CombinationAndDetails fully merged.
+- Synth state after the verification session: restored; U215 intact (combi writes never landed);
+  user reselects patches as needed.
