@@ -10,7 +10,7 @@ import { Switch } from '../design/Switch';
 import { usePrefs, setPref, fieldKey } from './prefs';
 import { pinnedParamOptions } from './AppHeader';
 import { PROJECT_LINKS } from './projectLinks';
-import { useModuleLayout, setModuleHidden, resetModuleLayout, moveModule, moveModuleRelative } from '../design/ModuleGrid';
+import { useModuleLayout, setModuleHidden, setModuleSpan, resetModuleLayout, moveModule, moveModuleRelative } from '../design/ModuleGrid';
 import { MODERN_LAYOUT_KEY, MODERN_MODULES } from '../modern/ModernWorkspace';
 import { SPEC, isParam } from '../../core/spec';
 import type { MidiPortInfo } from '../../midi/link';
@@ -46,6 +46,8 @@ export interface SettingsDeviceProps {
   onEditProgram: () => void;
   canRefresh: boolean;
   onRefresh: () => void;
+  /** session activity log (TX/RX/infos) — consultable here instead of the main view */
+  log?: { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx' | 'rx' }[];
 }
 
 export interface SettingsBackupProps {
@@ -151,6 +153,7 @@ function WorkspaceLayoutMap(): ReactNode {
           const mod = MODERN_MODULES.find((m) => m.id === id);
           if (!mod) return null;
           const hidden = layout.hidden.includes(id);
+          const span = layout.spans?.[id] ?? (mod.wide ? 3 : 1);
           const pos = layout.order.indexOf(id);
           const dropClass = dropTarget && dropTarget.id === id && dragId
             ? dropTarget.before ? ' set-layout-drop-before' : ' set-layout-drop-after'
@@ -161,7 +164,7 @@ function WorkspaceLayoutMap(): ReactNode {
               role="listitem"
               tabIndex={0}
               aria-label={`${mod.title}, position ${pos + 1} of ${layout.order.length}${hidden ? ', hidden' : ''}. Use arrow keys to reorder.`}
-              className={`set-layout-tile${mod.wide ? ' set-layout-wide' : ''}${hidden ? ' set-layout-hidden' : ''}${dragId === id ? ' set-layout-dragging' : ''}${dropClass}`}
+              className={`set-layout-tile${span >= 3 ? ' set-layout-wide' : span === 2 ? ' set-layout-span2' : ''}${hidden ? ' set-layout-hidden' : ''}${dragId === id ? ' set-layout-dragging' : ''}${dropClass}`}
               onDragOver={(e) => onTileDragOver(e, id)}
               onDrop={(e) => {
                 e.preventDefault();
@@ -209,7 +212,20 @@ function WorkspaceLayoutMap(): ReactNode {
                     )}
                   </svg>
                 </button>
-                {mod.wide && <span className="set-layout-span">wide</span>}
+                <button
+                  type="button"
+                  className="set-layout-span"
+                  title={`Width: ${span === 1 ? 'one column' : span === 2 ? 'two columns' : 'full row'} — click to cycle`}
+                  aria-label={`${mod.title} width ${span} of 3, activate to cycle`}
+                  onClick={() => {
+                    const next = span >= 3 ? 1 : span + 1;
+                    // cycling back to the def default clears the override so future def changes win
+                    const defSpan = mod.wide ? 3 : 1;
+                    setModuleSpan(MODERN_LAYOUT_KEY, id, next === defSpan ? null : next, moduleRefs);
+                  }}
+                >
+                  {span === 1 ? '1 col' : span === 2 ? '2 col' : 'full'}
+                </button>
               </div>
               <div className="set-layout-tile-bottom">
                 <span className="set-layout-title">{mod.title}</span>
@@ -244,8 +260,8 @@ function WorkspaceSection(): ReactNode {
       </div>
       <div className="set-subhead">Workspace layout map</div>
       <p className="set-note dim" id="set-layout-caption">
-        Modules flow left→right, then wrap to the next row — wide modules take a full row.
-        Drag tiles to reorder the real workspace; use each tile’s switch to show or hide it.
+        Modules flow left→right, then wrap to the next row. Drag tiles to reorder the real workspace;
+        use each tile’s switch to show or hide it, and the width badge to cycle 1 column → 2 columns → full row.
       </p>
       <WorkspaceLayoutMap />
       <div className="set-actions">
@@ -302,6 +318,14 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
         <button type="button" disabled={device.busy || !device.canEditProgram} onClick={device.onEditProgram}>Edit current program</button>
         <button type="button" disabled={device.busy || !device.canRefresh} onClick={device.onRefresh}>Refresh from synth</button>
       </div>
+      <div className="set-subhead">Activity log {device.log?.length ? `(${device.log.length})` : ''}</div>
+      {device.log?.length ? (
+        <div className="set-log" role="log">
+          {device.log.map((e, i) => <div key={i} className={`line ${e.kind}`}><span className="dim">{e.at}</span> {e.text}</div>)}
+        </div>
+      ) : (
+        <p className="set-note dim">Nothing logged yet — MIDI traffic, dumps and edits show up here.</p>
+      )}
     </div>
   );
 }

@@ -55,6 +55,10 @@ interface ArpLiveInput {
   deviceMode?: string;
   /** whether this offline viewer pattern is the user pattern currently assigned to the running program */
   patternMatchesProgram?: boolean;
+  /** what the program actually plays (e.g. "Preset-4", "U045") — for the mismatch banner */
+  runningPatternLabel?: string;
+  /** what this grid is showing (e.g. "U001") */
+  viewedPatternLabel?: string;
 }
 
 interface Props {
@@ -503,6 +507,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
           <p><strong>Fixed Note mode:</strong> rows are stored absolute pitches, useful for drums and rhythmic bases. Trigger As Played enables tones according to how many keys are held; Trigger All Tones enables all rows from one key. In this mode the row pitches themselves are editable under the grid.</p>
           <p><strong>Starting from zero:</strong> use <em>clear cells</em> to silence the grid while preserving metadata, <em>blank melodic</em> for a Normal input-note arp, or <em>blank rhythm</em> for a Fixed Note rhythm template. If a latched arp keeps sounding after structural cell edits, use <em>restart arp</em> or stop and trigger a fresh chord: tone-cell selection can behave like part of the trigger-time state, while scalar column edits such as velocity are live.</p>
           <p><strong>Best mapping experiment:</strong> use the web keyboard, Keyboard OFF, Octave 1, Swing 0, C knobs centered, Latch on, full Scan Zone, and make sure the viewer matches the synth pattern. In Combination/Multi there can literally be two independent arpeggiators A/B; in Program mode there is one arpeggiator plus the runtime layers above.</p>
+          <p><strong>Hardware-verified firmware gate:</strong> pattern writes (func 6D) land only in PROG modes — in COMBI/MULTI/GLOBAL the synth ACKs but silently discards them, so live pattern editing is only possible from a PROG context.</p>
         </InfoButton>
         {error && <span className="arp-error">{error}</span>}
       </header>
@@ -576,6 +581,33 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
           <button onClick={() => setZoom((z) => clamp(z + 4, 8, 48))} title="zoom in">+</button>
         </span>
       </div>
+
+      {live?.patternMatchesProgram === false && (
+        <div className="arp-mismatch-banner" role="alert">
+          <strong>⚠ not the running pattern</strong>
+          <span>
+            this grid edits {live.viewedPatternLabel ?? 'the displayed pattern'} but the program plays{' '}
+            <strong>{live.runningPatternLabel ?? 'a different pattern'}</strong>
+            {live.runningPatternLabel?.startsWith('Preset')
+              ? ' — a read-only ROM preset that cannot be edited or even dumped, on any unit'
+              : ''}.
+            Grid edits change memory you cannot hear. Fix: enable <em>auto assign</em> and pick the pattern here,
+            or press <em>use program …</em> above to edit the one actually assigned.
+          </span>
+        </div>
+      )}
+
+      {dualArpMode && editable && (
+        <div className="arp-mismatch-banner" role="alert">
+          <strong>⚠ pattern writes cannot land in {live?.deviceMode}</strong>
+          <span>
+            hardware-verified firmware gate: in COMBI/MULTI the synth ACKs but silently discards arp-pattern
+            writes — func 6D lands only in PROG modes. Edits in this grid stay local; nothing reaches the synth.
+            What does apply live in combi are the control params (tempo, resolution, octave, swing, gate) in the
+            combi dual-arp panel.
+          </span>
+        </div>
+      )}
 
       {pattern.toneMode === 1 && (
         <div className="arp-fixedtones" title="Fixed Note rows are absolute pitches stored in the pattern. This is the key difference used by drum/rhythm patterns.">

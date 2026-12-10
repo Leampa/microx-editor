@@ -41,6 +41,9 @@ export interface StepSequencerProps {
    *  per-lane "dr" toggle: the grid renders the kit's populated keys with the
    *  real sample names and choke-group tags instead of the chromatic piano */
   drumKit?: { name: string; rows: { note: number; label: string; low?: string; grp: number }[] } | null;
+  /** per-lane kit resolution (COMBI): maps a lane's channel to its timbre's drum
+   *  program's kit. Takes precedence over `drumKit`; return null for "no kit". */
+  drumKitForLane?: (lane: SeqLane, index: number) => { name: string; rows: { note: number; label: string; low?: string; grp: number }[] } | null;
   storageKey?: string;
 }
 
@@ -60,7 +63,7 @@ function updateLane(song: SeqSong, idx: number, fn: (p: SeqPattern) => SeqPatter
 
 const laneHasNotes = (l: SeqLane) => Object.keys(l.events).length > 0;
 
-export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, onTempoChange, initialTempo, channel = 0, drumKit = null, storageKey = 'minix-sync:seq' }: StepSequencerProps): ReactNode {
+export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, onTempoChange, initialTempo, channel = 0, drumKit = null, drumKitForLane, storageKey = 'minix-sync:seq' }: StepSequencerProps): ReactNode {
   const [song, setSongState] = useState<SeqSong>(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -419,21 +422,39 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   };
 
   const anySolo = song.lanes.some((l) => l.solo);
-  const ghostLanes = song.lanes
-    .map((l, i) => ({ l, i }))
-    .filter(({ i }) => i !== laneIdx)
-    .map(({ l, i }) => ({ events: l.events, tint: i % 8, audible: laneAudible(l, anySolo) }));
+  // memoized: a fresh array every render makes SeqGrid's recenter effect refire
+  // and yank the register window back onto the note content while scrolling
+  const ghostRows = useMemo(
+    () => song.lanes
+      .map((l, i) => ({ l, i }))
+      .filter(({ l, i }) => i !== laneIdx && laneAudible(l, anySolo))
+      .map(({ l, i }) => ({ events: l.events, tint: i % 8 })),
+    [song.lanes, laneIdx, anySolo],
+  );
 
-  // drum-kit row map for the active lane (when it's flagged and a kit is known)
+  // drum-kit row map for the active lane (when it's flagged and a kit is known).
+  // In COMBI the kit follows the lane's timbre channel (drumKitForLane), not the editor program.
+  const kitOf = (l: SeqLane, i: number) => (drumKitForLane ? drumKitForLane(l, i) : drumKit);
+  const activeKit = kitOf(lane, laneIdx);
+
+  // row-label audition: short note-on/off on the lane's own channel — in COMBI
+  // that lands on the timbre the lane drives (e.g. a drum kit on ch3)
+  const auditionNote = (note: number) => {
+    const ch = (lane.ch ?? channel) & 0x0f;
+    try {
+      host.send(Uint8Array.from([0x90 | ch, note, 100]));
+      window.setTimeout(() => host.send(Uint8Array.from([0x80 | ch, note, 0])), 140);
+    } catch { /* offline host swallows sends already */ }
+  };
   const rowSource = useMemo(() => {
-    if (!lane.drums || !drumKit?.rows.length) return null;
-    const byNote = new Map(drumKit.rows.map((r) => [r.note, r]));
+    if (!lane.drums || !activeKit?.rows.length) return null;
+    const byNote = new Map(activeKit.rows.map((r) => [r.note, r]));
     return {
-      notes: drumKit.rows.map((r) => r.note),
+      notes: activeKit.rows.map((r) => r.note),
       label: (n: number) => byNote.get(n)?.label ?? noteName(n),
       grp: (n: number) => byNote.get(n)?.grp ?? 0,
     };
-  }, [lane.drums, drumKit]);
+  }, [lane.drums, activeKit]);
 
   return (
     <div className="seq-root" onKeyDown={onEditKey}>
@@ -458,14 +479,19 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             <button
               type="button"
               className={`seq-minibtn${l.drums ? ' seq-dr-on' : ''}`}
-              disabled={!drumKit}
-              title={drumKit ? `drum map — grid shows the populated keys of "${drumKit.name}" with real sample names and choke-group tags` : 'drum map — load a drum program on the synth to enable (kit map follows the loaded patch)'}
+              disabled={!kitOf(l, i)}
+              title={kitOf(l, i) ? `drum map — grid shows the populated keys of "${kitOf(l, i)!.name}" with real sample names and choke-group tags` : 'drum map — load a drum program on the synth to enable (kit map follows the loaded patch; in COMBI it follows the lane channel\'s timbre)'}
               onClick={() => setLane(i, { drums: !l.drums })}
             >dr</button>
             <select
               value={l.ch ?? -1}
               title="MIDI channel for this lane — default follows the global channel; assign a different one to drive another timbre in COMBI mode"
-              onChange={(e) => setLane(i, { ch: e.target.value === '-1' ? undefined : Number(e.target.value) })}
+              onChange={(e) => {
+                const ch = e.target.value === '-1' ? undefined : Number(e.target.value);
+                // auto-flag the drum map when the new channel lands on a drum timbre
+                const kit = kitOf({ ...l, ch }, i);
+                setLane(i, kit ? { ch, drums: true } : { ch });
+              }}
             >
               <option value={-1}>ch·</option>
               {Array.from({ length: 16 }, (_, c) => <option key={c} value={c}>{c + 1}</option>)}
@@ -481,8 +507,8 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         {song.lanes.length < SEQ_MAX_LANES && (
           <button type="button" className="seq-lane seq-laneadd" title={`add a lane (${song.lanes.length}/${SEQ_MAX_LANES}) — all lanes share the loop, tempo and swing`} onClick={addLane}>＋</button>
         )}
-        {lane.drums && drumKit && (
-          <span className="seq-kitname" title={`lane ${lane.name} maps "${drumKit.name}" — rows show populated keys only, colored tag = choke group`}>◈ {drumKit.name}</span>
+        {lane.drums && activeKit && (
+          <span className="seq-kitname" title={`lane ${lane.name} maps "${activeKit.name}" — rows show populated keys only, colored tag = choke group`}>◈ {activeKit.name}</span>
         )}
         <span className="seq-songmode" role="group" aria-label="playback mode">
           <button type="button" className={`seq-mode${!songMode ? ' seq-active' : ''}`} title="layers mode: all audible lanes play the loop together" onClick={() => setSongMode('layers')}>layers</button>
@@ -753,8 +779,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         rowHeight={vzoom}
         entryStep={recording && !playing ? entryStep : null}
         onEntryStep={recording && !playing ? setEntryStep : undefined}
-        ghostLanes={ghostLanes.filter((g) => g.audible).map((g) => ({ events: g.events, tint: g.tint }))}
+        ghostLanes={ghostRows}
         rowSource={rowSource}
+        onRowAudition={auditionNote}
       />
     </div>
   );
