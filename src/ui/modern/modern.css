@@ -369,3 +369,40 @@
   border-radius: 1px;
 }
 .mvol-note { font-size: 10px; letter-spacing: .04em; text-align: center; }
+
+/* beta/dev module badges */
+.mx-badge {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+.mx-badge-beta {
+  color: #e8b400;
+  border: 1px solid color-mix(in srgb, #e8b400 65%, transparent);
+  background: color-mix(in srgb, #e8b400 12%, transparent);
+}
+.mx-badge-dev {
+  color: var(--dim);
+  border: 1px solid var(--mx-module-border);
+  background: color-mix(in srgb, var(--dim) 10%, transparent);
+}
+
+/* arp grid: prominent not-the-running-pattern banner */
+.arp-mismatch-banner {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  margin: 6px 0;
+  border: 1px solid #e8b400;
+  border-radius: 5px;
+  background: color-mix(in srgb, #e8b400 13%, transparent);
+  color: var(--mx-text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.arp-mismatch-banner strong { color: #e8b400; white-space: nowrap; }

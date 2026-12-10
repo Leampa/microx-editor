@@ -29,6 +29,8 @@ export interface ModuleDef {
   narrow?: boolean;
   /** hidden in the factory-default layout, before the user stores any customization */
   defaultHidden?: boolean;
+  /** small pill next to the title — "beta" for half-verified features, "dev" for tooling */
+  badge?: string;
   render: () => ReactNode;
 }
 
@@ -410,6 +412,7 @@ export function ModuleGrid({
                 >
                   <ModuleCard
                     title={mod.title}
+                    badge={mod.badge}
                     subtitle={mod.subtitle}
                     info={mod.info}
                     collapsible={collapsible}

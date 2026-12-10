@@ -511,3 +511,20 @@ Verification: npm run build passes.
 
 Verification: npm run build + lint (only known pre-existing diagnostics)
 + test-combi pass.
+
+### Publication polish: mismatch banner + beta/dev module badges
+
+- Arp grid: the small "not the running pattern" chip is now a prominent
+  amber banner across the grid top, naming what the grid edits vs what the
+  program actually plays (e.g. Preset-4 = read-only ROM, cannot even be
+  dumped). Root-caused the user-reported confusion with Studio Stage EP:
+  the program uses Preset-4 while the grid was editing U001 — func 6D
+  transmits fine in PROG EDIT (no NACs in the activity log), the link
+  between edited object and assigned pattern was simply absent.
+- Module badges: ModuleCard/ModuleGrid support a small pill next to the
+  title. Marked: Combination = beta (COMBI EDIT subs unverified on
+  hardware), Arp pattern grid = beta (hardware-validated live write but
+  with trigger-time caveats), Test keyboard = dev.
+
+Verification: npm run build + lint (only known pre-existing diagnostics)
++ test-combi pass.

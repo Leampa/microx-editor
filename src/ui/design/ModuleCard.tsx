@@ -10,6 +10,8 @@ import { InfoButton } from './InfoButton';
 export interface ModuleCardProps {
   title: ReactNode;
   subtitle?: ReactNode;
+  /** small pill next to the title — e.g. "beta" for half-verified features, "dev" for tooling */
+  badge?: string;
   /** right-aligned header content (buttons, switches, …) */
   actions?: ReactNode;
   /** explanation shown in an (i) popover next to the title */
@@ -32,6 +34,7 @@ export interface ModuleCardProps {
 export function ModuleCard({
   title,
   subtitle,
+  badge,
   actions,
   info,
   infoTitle,
@@ -86,6 +89,7 @@ export function ModuleCard({
         )}
         <div className="mx-card-titles">
           <h3 className="mx-card-title">{title}</h3>
+        {badge && <span className={`mx-badge mx-badge-${badge}`}>{badge}</span>}
           {subtitle !== undefined && <div className="mx-card-subtitle">{subtitle}</div>}
         </div>
         {info !== undefined && (
