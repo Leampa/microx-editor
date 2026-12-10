@@ -992,7 +992,7 @@ export default function App() {
     return (
       <main className="app-shell narrow-shell">
         <div className="unsupported-brand">
-          <span className="hdr-wordmark">mIniX</span>{' '}
+          <span className="hdr-wordmark">microX</span>{' '}
           <span className="hdr-project">Sync project</span>
         </div>
         <h1>mIniX Sync project</h1>
