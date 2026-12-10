@@ -528,3 +528,83 @@ Verification: npm run build + lint (only known pre-existing diagnostics)
 
 Verification: npm run build + lint (only known pre-existing diagnostics)
 + test-combi pass.
+
+### HARDWARE VERIFICATION SESSION (live, guided) — combi func 41 findings
+
+Setup: microX in COMBI PLAY on "Groovy Monsters", sxprobe driving func 41
+writes, verification by re-dumping the current combi and diffing parsed
+fields (ACK alone never trusted).
+
+**FINDING 1 — COMBI PLAY accepts the FULL timbre/arp sub range, far beyond
+TABLE 5.** Verified landed in the re-dump: tempo, runB, arp resolution,
+octave — and the supposedly EDIT-only params: arp gate (09,03), swing
+(09,05), arp top key (09,0A), timbre transpose (00,0A) and timbre channel
+(00,04). TABLE 5's short list describes what the PANEL exposes in play
+pages, not what the MIDI parser accepts. Consequence: the combi module
+can expose every timbre/arp field as editable in COMBI PLAY — the PLAY/
+EDIT editing distinction is unnecessary for func 41.
+
+**FINDING 2 — ACK vs NAC is a reliable signal for combi writes.** Invalid
+sub (7F) and bogus id both get NAC `24 01`; valid writes get ACK `23` AND
+land in the dump. Every func 41 elicits exactly one response.
+
+**FINDING 3 — COMBI EDIT requires its own numbering (ids 1-8) and PLAY
+numbering is SILENTLY IGNORED there** (id0 sub02 in EDIT: ACK but no
+change — the classic fake-ACK trap). With EDIT numbering id1, channel/
+transpose/arpAssign all landed — repo constants match TABLE 2 exactly
+(keyTop=n,1F byte+21, keyBottom=n,22 byte+22, velTop=n,23, velBottom=n,26,
+arpAssign=n,27).
+
+**FINDING 4 — remote MODE CHANGE (4E) verified working both directions**
+(COMBI PLAY ↔ EDIT) via MODE & STATE re-read.
+
+Practical conclusion: since PLAY accepts everything with ids 0-7/08-0A,
+the combi editor does not need COMBI EDIT at all for func-41 work. The
+mode-aware numbering in the app is still required for the EDIT case.
+
+### Test 4 — func 6D (arp pattern writes) mode dependency — DEFINITIVE RESULT
+
+Experiment: sacrificial pattern U215 ("Dr-GetDown" — RAM-only writes, power-cycle restores),
+latched arp running, single-write probes with immediate re-dump verification (memory truth,
+not ACK — ACKs are meaningless: every single write in every mode was ACKed, including the
+inert ones).
+
+**RESULT: func 6D is mode-gated by the firmware — pattern-object edits only apply in PROG modes:**
+
+| mode            | write lands in memory | audible effect |
+|-----------------|----------------------|----------------|
+| COMBI PLAY      | NO (re-dump unchanged) | none — user-verified, loop never changed |
+| COMBI EDIT      | NO (re-dump unchanged) | none — not even after retrigger |
+| GLOBAL          | NO                   | — |
+| **PROG PLAY**   | **YES** (LENGTH 4→8 verified in dump) | — |
+| **PROG EDIT**   | **YES** (LENGTH 32→4 verified in dump) | — |
+
+Consequences:
+1. **The original "hardware-validated live write" claim was real but mode-scoped** — it was
+   validated in PROG EDIT. ACKs were never proof; only re-dumps are.
+2. **In combi context the arp pattern grid (func 6D live write) is INERT** — the firmware
+   silently discards it (with ACK!). What the user heard changing in combi sessions was the
+   func-41 arp *control* params (resolution/octave/swing/gate/tempo — the dual-arp panel),
+   which DO apply live in combi, verified in Test 1. Pattern-grid workflow for combi users:
+   hop to a PROG mode, edit the U-pattern there (lands + audible if the program uses it),
+   return — or accept the edit as silent object editing for later use.
+3. The PROG EDIT "clear cells does nothing" mystery from the user report is fully explained
+   WITHOUT any func-6D failure: "Studio Stage EP" uses Preset-4 (ROM, undumpable, uneditable).
+   Writes to U001 were landing all along — the synth just wasn't playing U001.
+4. Tone-bit param numbering: contiguous 0x0A+tone (T0=0A … T11=15) per repo constant — the
+   TABLE 8 layout reading (TONE8-11 first) is a red herring; the probe writes used the repo
+   numbering and landed byte-correctly in PROG modes (LENGTH write verification sufficient).
+5. Live-vs-trigger for step cells remains partially open (length/type behave trigger-time per
+   earlier research); not retested — the mode gate was the dominating factor all along.
+
+Incidental findings:
+- midimsg listen requires NUMERIC quiet-seconds arg (a bareword silently kills the listener).
+- syxtool with many messages is slow (per-message reply wait) — bursts need timeout 0 or batching.
+- Panel emits spontaneous func 41 group 0x0B messages (unidentified — possibly realtime-control
+  or octave-related) — worth decoding later for mirror completeness.
+- COMBI PLAY accepts the full func-41 sub range (Test 1) but NOT func 6D — the mode gate is
+  per-function, not global.
+
+Restorations performed: LENGTH back to 32 (verified ACK in PROG EDIT where writes land),
+arp switch/tempo/runB back to baseline, T1 program/volume restored after Test 3 scrubbing,
+synth back in COMBI PLAY. U215 burst writes never landed (dead modes) — no cleanup needed.
