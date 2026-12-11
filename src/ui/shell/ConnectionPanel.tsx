@@ -64,6 +64,8 @@ export interface ConnectionPanelProps {
   onExploreDemo?: () => void;
   /** hides the demo CTA once the visitor is already inside the demo */
   demoActive?: boolean;
+  /** false on browsers without Web MIDI — offline features remain usable */
+  midiSupported?: boolean;
 }
 
 function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): ReactNode {
@@ -77,14 +79,14 @@ function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): Re
   );
 }
 
-export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive }: ConnectionPanelProps): ReactNode {
+export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive, midiSupported = true }: ConnectionPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState(false);
   const libraryFileRef = useRef<HTMLInputElement>(null);
   const started = CONNECT_STEP_ORDER.some((s) => steps[s].state !== 'pending');
 
   // in demo mode with no connection attempt underway the panel has nothing to say —
   // the demo banner carries the connect action instead; render nothing rather than an empty shell
-  if (demoActive && !started && !running && !error) return null;
+  if (demoActive && midiSupported && !started && !running && !error) return null;
 
   // once ready the panel collapses to a single dismissible line — or nothing
   if (ready && !error && !running) {
@@ -99,7 +101,7 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
 
   return (
     <section className="conn-panel" aria-label="Connect your microX or X50">
-      {!started && !running && !demoActive && (
+      {!started && !running && (!demoActive || !midiSupported) && (
         <div className="conn-hero">
           <div className="conn-hero-copy">
             <div className="conn-kicker">unofficial browser editor · SysEx family 0x7A</div>
@@ -118,7 +120,13 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
             </div>
           </div>
           <div className="conn-actioncard">
-            <button type="button" className="conn-bigbtn" onClick={onConnect}>
+            {!midiSupported && (
+              <p className="conn-nomidi" role="note">
+                This browser has no Web MIDI — you can still explore the demo, browse .syx backups and use the step sequencer offline.
+                To connect a synth use Chrome or Edge on desktop.
+              </p>
+            )}
+            <button type="button" className="conn-bigbtn" onClick={onConnect} disabled={!midiSupported}>
               Connect microX / X50
             </button>
             {onExploreDemo && !demoActive && (

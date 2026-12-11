@@ -11,7 +11,7 @@ export type BackupSource = 'none' | 'local-capture' | 'file' | 'demo';
 export function useBackupLibrary() {
   const [library, setLibrary] = useState<Library | null>(null);
   const [source, setSource] = useState<BackupSource>('none');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(import.meta.env.DEV);
   const [error, setError] = useState('');
   /** set once the user picks a file or demo mode injects a library — a late-resolving
       dev auto-capture fetch must never overwrite a deliberate user choice */
@@ -56,6 +56,7 @@ export function useBackupLibrary() {
   }, []);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     let cancel = false;
     (async () => {
       try {

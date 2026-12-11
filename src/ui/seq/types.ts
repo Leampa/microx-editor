@@ -282,6 +282,23 @@ export function parseSong(json: string): SeqSong | null {
   }
 }
 
+
+/** Parse a slots object defensively: only string-valued own entries of a plain object survive. */
+export function parseSlots(raw: string | null): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (key !== '__proto__' && typeof value === 'string') out[key] = value;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** Toggle/merge helpers shared by the grid UI and the recorder. */
 
 export function notesAt(p: SeqPattern, step: number): SeqNote[] {

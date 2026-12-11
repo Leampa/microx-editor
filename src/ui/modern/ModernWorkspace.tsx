@@ -25,6 +25,7 @@ import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
 import { FilterVizBlock, AmpVizBlock, ModVizBlock } from '../viz/moduleViz';
 import './modern.css';
+import { downloadBlob } from '../download';
 
 /** localStorage key for the modern module layout — v2 applies the signal-flow order */
 export const MODERN_LAYOUT_KEY = 'modern-v2';
@@ -209,12 +210,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     if (!editor || editor.patch.kind !== 'program') return;
     const bytes = editBufferDump(editor.patch, 0);
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
     const safeName = (editorName.trim() || 'program').replace(/[\\/:*?"<>|]+/g, '_');
-    a.download = `${safeName}.syx`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadBlob(blob, `${safeName}.syx`);
   };
 
   const importEditorSyx = async (file: File) => {

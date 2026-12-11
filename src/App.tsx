@@ -25,6 +25,8 @@ import { SettingsModal, type SettingsSection } from './ui/shell/SettingsModal';
 import { useToasts, ToastStack } from './ui/shell/Toasts';
 import { getPrefs } from './ui/shell/prefs';
 import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
+import { ErrorBoundary } from './ui/shell/ErrorBoundary';
+import { downloadBlob } from './ui/download';
 import { buildDemoLibrary } from './ui/demo/demoData';
 import './ui/shell/shell.css';
 
@@ -36,7 +38,6 @@ const hex = (data: Uint8Array, max = 64): string =>
 
 interface LogEntry { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx' | 'rx' }
 
-type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
 
 const microxName = (name: string) => /micro\s*x|x50/i.test(name);
 
@@ -54,7 +55,7 @@ export default function App() {
   const enableErrorRef = useRef('');
   const editorRef = useRef<PatchEditor | null>(null);
   const link = linkRef.current;
-  const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
+  const midiSupported = MidiLink.supported();
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
   const [outputs, setOutputs] = useState<MidiPortInfo[]>([]);
   const [inId, setInId] = useState('');
@@ -138,7 +139,6 @@ export default function App() {
       }
       if (chosenIn) setInId(chosenIn);
       if (chosenOut) setOutId(chosenOut);
-      setStage('enabled');
       say(`MIDI enabled: ${ins.length} inputs, ${outs.length} outputs`, 'ok');
       enableErrorRef.current = '';
       return { inId: chosenIn, outId: chosenOut, ins, outs };
@@ -258,7 +258,6 @@ export default function App() {
       const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000);
       const id = parseDeviceInquiry(reply)!;
       setIdentity(id);
-      setStage('identified');
       const g = GEOMETRY[id.model];
       say(`RX inquiry reply: ${id.model} (member 0x${id.memberCode.toString(16)}), firmware ${id.version}, global ch ${id.channel + 1}`, 'ok');
       say(`geometry: ${g.programSlots} programs in ${g.programBanks} banks, ext.control ${g.hasExtControl ? 'yes' : 'no'}`, 'info');
@@ -761,11 +760,7 @@ export default function App() {
   const downloadBackup = () => {
     if (!backup) return;
     const blob = new Blob([backup.syx.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadBlob(blob, `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`);
   };
 
   /* ------------------------------------------------------------------ */
@@ -776,6 +771,10 @@ export default function App() {
     setConnectSteps((prev) => ({ ...prev, [step]: { ...prev[step], ...info } }));
 
   const connect = async () => {
+    if (!midiSupported) {
+      toast('This browser has no Web MIDI — use Chrome or Edge on desktop to connect a synth', 'warn');
+      return;
+    }
     if (connectingRef.current) return;
     connectingRef.current = true;
     setConnectRunning(true);
@@ -1033,22 +1032,6 @@ export default function App() {
     return () => { stop = true; clearInterval(t); };
   }, [identity, link]);
 
-  if (stage === 'unsupported') {
-    return (
-      <main className="app-shell narrow-shell">
-        <div className="unsupported-brand">
-          <span className="hdr-wordmark" aria-label="PATCH:7A">
-            <span className="hdr-wordmark-patch">PATCH</span><span className="hdr-wordmark-id">:7A</span>
-          </span>{' '}
-          <span className="hdr-project">microX / X50 editor</span>
-        </div>
-        <h1>Browser editor for Korg microX and X50</h1>
-        <p className="err">This browser does not support Web MIDI.</p>
-        <p>Use Chrome or Edge on desktop for the most reliable Web MIDI + SysEx support.</p>
-      </main>
-    );
-  }
-
   const deviceMode = modeState ? modeLabel(modeFromState(modeState)) : undefined;
   const identityText = identity ? `${identity.model} · fw ${identity.version} · ch ${identity.channel + 1}` : undefined;
   const headerStatus: HeaderStatus = connectRunning
@@ -1091,6 +1074,7 @@ export default function App() {
         onLoadLibrary={(file) => void backupLib.loadFile(file)}
         onExploreDemo={enterDemo}
         demoActive={demoActive}
+        midiSupported={midiSupported}
       />
 
       {demoActive && !identity && (
@@ -1143,7 +1127,13 @@ export default function App() {
           onDismissSessionRestore={() => setSessionBannerDismissed(true)}
         />
       ) : (
-        editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
+        editor ? (
+          <ErrorBoundary fallback={(error, retry) => (
+            <section className="sys-modulecard bottomcard"><h3>Classic LCD crashed</h3><p className="dim">{error.message}</p><button type="button" onClick={retry}>Retry</button></section>
+          )}>
+            <ClassicMode editor={editor} onRefresh={refreshEditor} />
+          </ErrorBoundary>
+        ) : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
       )}
 
       {steps.length > 0 && (
@@ -1179,6 +1169,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         device={{
           connected: !!identity,
+          midiSupported,
           identityText,
           deviceMode,
           inputs,
