@@ -20,13 +20,13 @@ import type { ReactNode } from 'react';
 export const THEMES = {
   'microx-white': {
     id: 'microx-white',
-    label: 'microX White',
-    description: 'Factory white panel, black display surround, red LCD with amber text.',
+    label: 'Factory White',
+    description: 'White hardware panel, black display surround, red LCD with amber text.',
   },
   'microx-black': {
     id: 'microx-black',
-    label: 'microX Black',
-    description: 'Black panel hardware variant, same red LCD family.',
+    label: 'Factory Black',
+    description: 'Dark control-room surface, black display surround, red LCD with amber text.',
   },
   night: {
     id: 'night',
@@ -83,7 +83,7 @@ function storageAvailable(): boolean {
 }
 
 function loadPersisted(): ThemeState {
-  const fallback: ThemeState = { theme: 'microx-white', overrides: {} };
+  const fallback: ThemeState = { theme: 'microx-black', overrides: {} };
   if (!storageAvailable()) return fallback;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

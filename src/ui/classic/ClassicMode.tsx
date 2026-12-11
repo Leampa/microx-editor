@@ -499,6 +499,7 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
       case 'Escape': setMenuOpen(false); break;
       case 'm': case 'M': setMenuOpen((o) => !o); ev.preventDefault(); break;
       case ' ': case 'Enter': {
+        if (tag === 'BUTTON') break;
         if (current?.kind === 'field' && isBoolEnum(current.field)) {
           setValue(editor, current, getValue(editor, current) === 0 ? 1 : 0);
           ev.preventDefault();
@@ -589,8 +590,15 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
       </LcdScreen>
 
       <div className="classic-panel">
-        <div className="classic-clickpoint-cluster" role="group" aria-label="ClickPoint navigation pad">
-          <button type="button" className="classic-panelbtn" onClick={() => setMenuOpen(false)} title="EXIT/CANCEL (Escape) — close the page menu">EXIT</button>
+        <div className="classic-nav-cluster" role="group" aria-label="microX panel navigation cluster">
+          <button type="button" className="classic-corner-btn classic-corner-pageup" onClick={() => stepPage(-1)} title="previous page (PageUp)">
+            <span className="classic-corner-label">PAGE−</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
+          <button type="button" className="classic-corner-btn classic-corner-pagedown" onClick={() => stepPage(1)} title="next page (PageDown)">
+            <span className="classic-corner-label">PAGE+</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
           <div className="classic-clickpoint">
             <button type="button" className="classic-cp-btn classic-cp-up" aria-label="cursor up" title="cursor up (ArrowUp)"
               onClick={() => setCursor((c) => Math.max(0, c - 1))}>▲</button>
@@ -607,21 +615,21 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
             <button type="button" className="classic-cp-btn classic-cp-down" aria-label="cursor down" title="cursor down (ArrowDown)"
               onClick={() => setCursor((c) => Math.min(editables.length - 1, c + 1))}>▼</button>
           </div>
-          <button type="button" className={`classic-panelbtn${menuOpen ? ' active' : ''}`} onClick={() => setMenuOpen((o) => !o)} title="MENU/OK (M) — page menu">MENU</button>
-        </div>
-        <div className="classic-panel-group">
-          <button type="button" className="classic-navbtn" onClick={() => stepPage(-1)} title="previous page (PageUp)">PAGE−</button>
-          <button type="button" className="classic-navbtn" onClick={() => stepPage(1)} title="next page (PageDown)">PAGE+</button>
-          <button type="button" className={`classic-navbtn${menuOpen ? ' active' : ''}`} onClick={() => setMenuOpen((o) => !o)} title="page menu (M)">MENU</button>
+          <button type="button" className="classic-corner-btn classic-corner-exit" onClick={() => setMenuOpen(false)} title="EXIT/CANCEL (Escape) — close the page menu">
+            <span className="classic-corner-label">EXIT/CANCEL</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
+          <button type="button" className={`classic-corner-btn classic-corner-menu${menuOpen ? ' active' : ''}`} onClick={() => setMenuOpen((o) => !o)} title="MENU/OK (M) — page menu">
+            <span className="classic-corner-label">MENU/OK</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
           <span className="classic-pagelabel">{page.index}: {page.label} · {tab.label}</span>
         </div>
-
-        <div className="classic-panel-spacer" />
 
         <div className="classic-dial" aria-label="value dial">
           {current ? (
             <>
-              <span className="classic-dial-name" title={editableName(current)}>{editableName(current)}</span>
+              <span className="classic-dial-name classic-dial-param" title={editableName(current)}>{editableName(current)}</span>
               <button type="button" className="classic-stepbtn" onClick={() => nudge(-1)} title="decrement (ArrowLeft)">−</button>
               {isEnum && current.kind === 'field' && current.field.ui.type === 'enum' ? (
                 <select
@@ -654,18 +662,18 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
                 </>
               ) : null}
               <button type="button" className="classic-stepbtn" onClick={() => nudge(1)} title="increment (ArrowRight)">+</button>
-              <span className="classic-dial-name" style={{ minWidth: '4em', textAlign: 'right' }}>{formatValue(current, curValue)}</span>
+              <span className="classic-dial-name classic-dial-readout" style={{ minWidth: '4em', textAlign: 'right' }}>{formatValue(current, curValue)}</span>
             </>
           ) : (
             <span className="classic-dial-name">no editable parameters on this page</span>
           )}
         </div>
 
-        <div className="classic-panel-group">
+        <div className="classic-panel-tools">
           {onRefresh && <button type="button" className="classic-navbtn" onClick={onRefresh} title="re-read the synth edit buffer">↻</button>}
           <button
             type="button"
-            className="classic-navbtn classic-density-toggle"
+            className="classic-navbtn"
             onClick={() => setDensity((d) => (d === 'expanded' ? 'compact' : 'expanded'))}
             title="toggle LCD density"
           >

@@ -413,20 +413,18 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 /* --- hardware-style panel strip below the LCD ------------------------------------------- */
 
 .classic-panel {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(240px, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 10px 16px;
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   background: var(--panel-bg, #16171c);
   border: 1px solid var(--panel-edge, #2c2f3a);
   border-radius: 8px;
   font-family: var(--lcd-font, "Courier New", ui-monospace, Menlo, monospace);
 }
-.classic-panel-group { display: flex; align-items: center; gap: 4px; }
-.classic-panel-group + .classic-panel-group { margin-left: 8px; }
-.classic-panel-spacer { flex: 1; }
+.classic-panel-tools { display: flex; align-items: center; gap: 4px; }
 
 .classic-navbtn {
   font: inherit;
@@ -441,13 +439,16 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 }
 .classic-navbtn:hover:not(:disabled) { border-color: var(--panel-accent, #ff7a1a); color: var(--panel-accent, #ff7a1a); }
 .classic-navbtn:disabled { opacity: 0.35; cursor: default; }
-.classic-navbtn.active {
-  background: var(--panel-accent, #ff7a1a);
-  border-color: var(--panel-accent, #ff7a1a);
-  color: #14151a;
+.classic-pagelabel {
+  grid-area: pagelabel;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.62;
+  font-size: 0.68em;
+  letter-spacing: 0.04em;
 }
-
-.classic-pagelabel { opacity: 0.75; font-size: 0.85em; min-width: 9em; }
 
 /* value-dial emulator */
 .classic-dial {
@@ -503,24 +504,93 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 .classic-stepbtn:hover:not(:disabled) { border-color: var(--panel-accent, #ff7a1a); color: var(--panel-accent, #ff7a1a); }
 .classic-stepbtn:disabled { opacity: 0.35; cursor: default; }
 
-.classic-density-toggle { margin-left: auto; }
-.classic-keyhelp { opacity: 0.55; font-size: 0.78em; white-space: nowrap; }
+.classic-keyhelp { opacity: 0.55; font-size: 0.78em; line-height: 1.35; }
 
 /* checkbox rows inside the LCD use the inverted cursor as well */
 .classic-field.classic-check .classic-fvalue { min-width: 0; }
 
 /* ClickPoint navigation cluster — hardware-style 4-way pad + press */
-.classic-clickpoint-cluster {
-  display: flex;
+.classic-nav-cluster {
+  display: grid;
+  grid-template-columns: 66px 68px 66px;
+  grid-template-rows: 29px 66px 29px 15px;
+  grid-template-areas:
+    "pageup . pagedown"
+    ". clickpoint ."
+    "exit . menu"
+    "pagelabel pagelabel pagelabel";
+  column-gap: 4px;
+  row-gap: 1px;
   align-items: center;
-  gap: 10px;
+  justify-items: center;
 }
+.classic-corner-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 66px;
+  min-height: 29px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--panel-fg, #e8e9ec);
+  font: inherit;
+  cursor: pointer;
+}
+.classic-corner-label {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.78;
+}
+.classic-corner-pill {
+  width: 37px;
+  height: 14px;
+  border: 1px solid #3d404a;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #30323a, #17181d 65%, #101116);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.13),
+    inset 0 -1px 2px rgb(0 0 0 / 0.55),
+    0 1px 2px rgb(0 0 0 / 0.35);
+}
+.classic-corner-btn:hover .classic-corner-label,
+.classic-corner-btn:focus-visible .classic-corner-label { color: var(--panel-accent, #ff7a1a); opacity: 1; }
+.classic-corner-btn:hover .classic-corner-pill,
+.classic-corner-btn:focus-visible .classic-corner-pill { border-color: var(--panel-accent, #ff7a1a); }
+.classic-corner-btn:active .classic-corner-pill {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.6);
+}
+.classic-corner-btn:focus-visible { outline: 1px dashed var(--panel-accent, #ff7a1a); outline-offset: 2px; }
+.classic-corner-btn.active .classic-corner-label { color: var(--panel-accent, #ff7a1a); opacity: 1; }
+.classic-corner-btn.active .classic-corner-pill {
+  border-color: var(--panel-accent, #ff7a1a);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.13),
+    inset 0 -1px 2px rgb(0 0 0 / 0.55),
+    0 0 7px color-mix(in srgb, var(--panel-accent, #ff7a1a), transparent 55%);
+}
+.classic-corner-pageup { grid-area: pageup; }
+.classic-corner-pagedown { grid-area: pagedown; }
+.classic-corner-exit { grid-area: exit; }
+.classic-corner-menu { grid-area: menu; }
 .classic-clickpoint {
+  grid-area: clickpoint;
   position: relative;
-  width: 62px;
-  height: 62px;
+  width: 66px;
+  height: 66px;
+  border: 1px solid #34363f;
   border-radius: 50%;
-  background: radial-gradient(circle at 38% 32%, #3c3c40, #17171a 72%);
+  background:
+    radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0.42) 0 20%, transparent 21%),
+    radial-gradient(circle at 38% 30%, #424249, #17181d 72%);
   box-shadow:
     inset 0 1px 2px rgb(255 255 255 / 0.14),
     inset 0 -2px 5px rgb(0 0 0 / 0.55),
@@ -528,8 +598,8 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 }
 .classic-cp-btn {
   position: absolute;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   background: none;
@@ -542,29 +612,36 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   align-items: center;
   justify-content: center;
 }
-.classic-cp-btn:hover { color: #fff; }
+.classic-cp-btn:hover { color: #fff; background: rgb(255 255 255 / 0.06); }
+.classic-cp-btn:focus-visible { outline: 1px dashed var(--panel-accent, #ff7a1a); outline-offset: -1px; }
 .classic-cp-btn:active { color: var(--lcd-fg-bright, #ffdc96); transform: scale(0.92); }
-.classic-cp-up { left: 21px; top: 2px; }
-.classic-cp-down { left: 21px; bottom: 2px; }
-.classic-cp-left { left: 2px; top: 21px; }
-.classic-cp-right { right: 2px; top: 21px; }
+.classic-cp-up { left: 22px; top: 1px; }
+.classic-cp-down { left: 22px; bottom: 1px; }
+.classic-cp-left { left: 1px; top: 22px; }
+.classic-cp-right { right: 1px; top: 22px; }
 .classic-cp-center {
-  left: 21px; top: 21px;
+  left: 22px; top: 22px;
   background: radial-gradient(circle at 40% 32%, #4a4a4f, #232327 75%);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.2), inset 0 -1px 2px rgb(0 0 0 / 0.6);
   color: #8e8e96;
 }
-.classic-panelbtn {
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 4px 7px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--mx-module-border, #444) 80%, transparent);
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(0 0 0 / 0.12));
-  color: var(--mx-text, #ddd);
-  cursor: pointer;
-  font-family: inherit;
+
+@media (max-width: 767px) {
+  .classic-panel { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+  .classic-nav-cluster { justify-self: center; }
+  .classic-dial { width: 100%; min-width: 0; }
+  .classic-panel-tools { justify-self: end; }
 }
-.classic-panelbtn:hover { border-color: var(--mx-accent, #e0301e); }
-.classic-panelbtn.active { color: var(--mx-accent, #e0301e); border-color: var(--mx-accent, #e0301e); }
+
+@media (min-width: 481px) and (max-width: 767px) {
+  .classic-panel { grid-template-columns: minmax(0, 1fr) auto; }
+  .classic-nav-cluster { grid-column: 1 / -1; }
+}
+
+@media (max-width: 480px) {
+  .classic-dial-readout { display: none; }
+}
+
+@media (max-width: 380px) {
+  .classic-dial-param { display: none; }
+}

@@ -3,7 +3,7 @@
  * Shows one big connect action when idle, live progress while running, plain-language
  * recovery on error, and collapses away once live. Offline work stays fully usable.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export type ConnectStepId = 'access' | 'ports' | 'identify' | 'mode' | 'dump' | 'ready';
@@ -58,6 +58,12 @@ export interface ConnectionPanelProps {
   onConnect: () => void;
   /** opens Settings → Device for manual port choice */
   onManualPorts: () => void;
+  /** load a .syx backup into the offline librarian */
+  onLoadLibrary?: (file: File) => void;
+  /** enter demo mode — generated example patches, no hardware needed */
+  onExploreDemo?: () => void;
+  /** hides the demo CTA once the visitor is already inside the demo */
+  demoActive?: boolean;
 }
 
 function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): ReactNode {
@@ -71,9 +77,14 @@ function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): Re
   );
 }
 
-export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts }: ConnectionPanelProps): ReactNode {
+export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive }: ConnectionPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState(false);
+  const libraryFileRef = useRef<HTMLInputElement>(null);
   const started = CONNECT_STEP_ORDER.some((s) => steps[s].state !== 'pending');
+
+  // in demo mode with no connection attempt underway the panel has nothing to say —
+  // the demo banner carries the connect action instead; render nothing rather than an empty shell
+  if (demoActive && !started && !running && !error) return null;
 
   // once ready the panel collapses to a single dismissible line — or nothing
   if (ready && !error && !running) {
@@ -87,16 +98,62 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
   }
 
   return (
-    <section className="conn-panel" aria-label="Connect your microX">
-      {!started && !running && (
-        <div className="conn-idle">
-          <button type="button" className="conn-bigbtn" onClick={onConnect}>
-            Connect microX
-          </button>
-          <p className="conn-offline">
-            or <strong>work offline</strong> — the librarian, backup inspection and offline editing
-            work without a synth. Load a <code>.syx</code> backup below and explore.
-          </p>
+    <section className="conn-panel" aria-label="Connect your microX or X50">
+      {!started && !running && !demoActive && (
+        <div className="conn-hero">
+          <div className="conn-hero-copy">
+            <div className="conn-kicker">unofficial browser editor · SysEx family 0x7A</div>
+            <h1>The missing screen for your microX or X50.</h1>
+            <p className="conn-lede">
+              PATCH:7A turns a browser tab into a modern editor, librarian and step sequencer
+              for the Korg microX/X50. Built for dead-screen rescue — and for daily use when
+              the display works. No aging plugin, no OS-specific install, no flash writes.
+            </p>
+            <div className="conn-badges" aria-label="Product highlights">
+              <span>dead-screen rescue</span>
+              <span>step sequencer</span>
+              <span>.syx librarian</span>
+              <span>cross-platform</span>
+              <span>RAM-safe</span>
+            </div>
+          </div>
+          <div className="conn-actioncard">
+            <button type="button" className="conn-bigbtn" onClick={onConnect}>
+              Connect microX / X50
+            </button>
+            {onExploreDemo && !demoActive && (
+              <button type="button" className="conn-secondary conn-demo" onClick={onExploreDemo}>
+                Explore the demo — no synth needed
+              </button>
+            )}
+            {onLoadLibrary && (
+              <>
+                <button type="button" className="conn-secondary" onClick={() => libraryFileRef.current?.click()}>
+                  Choose .syx backup
+                </button>
+                <input
+                  ref={libraryFileRef}
+                  type="file"
+                  accept=".syx,.mid,.midi,.sysex"
+                  className="mx-sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onLoadLibrary(f);
+                    e.target.value = '';
+                  }}
+                />
+              </>
+            )}
+            <ol className="conn-howto">
+              <li>Connect the synth by USB.</li>
+              <li>Allow MIDI + SysEx when the browser asks.</li>
+              <li>Edit the RAM buffer in the browser — even if the hardware display is dead.</li>
+            </ol>
+            <p className="conn-offline">
+              Requirements: desktop browser with Web MIDI (Chrome/Edge recommended) · USB cable ·
+              permission for MIDI + SysEx. Offline backup browsing works without a synth.
+            </p>
+          </div>
         </div>
       )}
 

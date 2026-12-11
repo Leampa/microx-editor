@@ -1,6 +1,6 @@
-# mIniX Sync — microX editor
+# Patch7A — microX/X50 editor
 
-Browser control surface for the Korg microX (TypeScript + React + Web MIDI).
+Browser control surface for the Korg microX and X50 (TypeScript + React + Web MIDI).
 The user's unit has a dead screen — the web UI IS the display. Never force
 mode changes on the synth; respect the panel's current mode.
 
