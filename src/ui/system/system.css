@@ -11,6 +11,8 @@
   --edge2: color-mix(in srgb, var(--mx-module-border, #34343b), var(--mx-text, #e9e6de) 12%);
   --accent: var(--mx-accent, #ee3a50);
   --accent2: var(--mx-accent-2, #f0a13e);
+  --accent-text: var(--mx-accent-text, var(--mx-accent, #ee3a50));
+  --accent2-text: var(--mx-accent2-text, var(--mx-accent-2, #f0a13e));
   --ok: var(--mx-ok, #3cb372);
   --err: var(--mx-danger, #ff5f5f);
   --shadow: rgba(0, 0, 0, .42);
@@ -42,7 +44,7 @@ button, .sys-button {
    design-system hover. */
 button:hover:not(:disabled) {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   background: linear-gradient(var(--panel2), var(--button));
 }
 button:disabled { opacity: .42; cursor: default; }
@@ -133,7 +135,7 @@ input[type='color'] { padding: 1px; width: 36px; height: 28px; }
 .topstatus { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .pill { border: 1px solid var(--edge); border-radius: 999px; padding: 3px 9px; font-size: 11px; color: var(--dim); background: var(--panel); }
 .okpill { color: var(--ok); border-color: color-mix(in srgb, var(--ok), transparent 40%); }
-.warmpill { color: var(--accent2); border-color: var(--accent2); }
+.warmpill { color: var(--accent2-text); border-color: var(--accent2); }
 .mode-switch { display: flex; border: 1px solid var(--edge); border-radius: 999px; overflow: hidden; }
 .mode-switch button { border: 0; border-radius: 0; padding: 7px 14px; background: transparent; color: var(--dim); }
 .mode-switch button.active { background: var(--accent); color: var(--lcd-hi); }
@@ -147,4 +149,46 @@ input[type='color'] { padding: 1px; width: 36px; height: 28px; }
 .bottomcard h3 { margin-top: 0; }
 .log .line { font: 12px/1.6 ui-monospace, Menlo, monospace; }
 .log .ok, .line.ok { color: var(--ok); } .log .err, .line.err { color: var(--err); }
-.log .tx, .line.tx { color: var(--accent); } .log .rx, .line.rx { color: #6aa8ff; }
+.log .tx, .line.tx { color: var(--accent-text); } .log .rx, .line.rx { color: #6aa8ff; }
+
+/* --- WCAG 2.5.8 target-size floor -------------------------------------------
+   Small interactive controls keep their visual footprint but gain an invisible
+   hit region through a centered pseudo-element; form controls (which cannot
+   host pseudo-elements) grow for real. Sequencer grid cells/row labels and
+   piano keys are dense-by-design and exempt. */
+button, summary, [role='button'], [role='tab'] { position: relative; }
+button::after, summary::after, [role='button']::after, [role='tab']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(25px, 100%);
+  height: max(25px, 100%);
+  transform: translate(-50%, -50%);
+}
+input, select { min-height: 24px; box-sizing: border-box; }
+
+@media (pointer: coarse) {
+  /* icon buttons keep their look — the invisible hit region grows to 40px… */
+  button::after, summary::after, [role='button']::after, [role='tab']::after {
+    width: max(40px, 100%);
+    height: max(40px, 100%);
+  }
+  /* …while real controls grow visibly; dense grid/piano chrome stays exempt */
+  input, select, textarea,
+  button:not(.seq-cell):not(.seq-minibtn):not(.seq-navfit):not(.mx-card-chevron):not(.mx-card-grip):not(.mx-info-btn):not(.piano-key):not(.toast-dismiss):not(.combi-arptoggle):not(.combi-openprog):not(.lib-fav),
+  summary, [role='tab'] {
+    min-height: 40px;
+  }
+}
+
+/* reduced motion — neutralize decorative animation/transition app-wide while
+   keeping state changes instant-functional */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

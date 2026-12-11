@@ -22,11 +22,11 @@
   cursor: pointer;
 }
 .viz-toggle:hover {
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
   border-color: var(--mx-accent);
 }
 .viz-toggle[aria-expanded='true'] {
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 
 .viz-panel-body {

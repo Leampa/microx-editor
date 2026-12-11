@@ -384,7 +384,7 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
         <input
           ref={fileRef}
           type="file"
-          accept=".syx,.mid,.midi"
+          accept=".syx"
           className="mx-sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];

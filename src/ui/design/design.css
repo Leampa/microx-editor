@@ -18,7 +18,7 @@
 }
 .mx-btn:hover:not(:disabled) {
   border-color: var(--mx-accent);
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 .mx-btn:disabled {
   opacity: 0.45;
@@ -26,7 +26,7 @@
 }
 .mx-btn.mx-active {
   border-color: var(--mx-accent);
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
   box-shadow: inset 0 0 0 1px var(--mx-accent);
 }
 .mx-btn-small {
@@ -242,7 +242,7 @@
 .mx-info-btn:hover,
 .mx-info-btn.mx-open {
   border-color: var(--mx-accent);
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 .mx-info-pop {
   position: absolute;
@@ -279,10 +279,10 @@
   color: var(--mx-dim);
 }
 .mx-info-body a {
-  color: var(--mx-accent-2);
+  color: var(--mx-accent2-text);
 }
 .mx-info-body .mx-diag {
-  font: 8px/1.5 ui-monospace, Menlo, monospace;
+  font: 10px/1.5 ui-monospace, Menlo, monospace;
   color: var(--mx-dim);
   background: color-mix(in srgb, var(--mx-text) 5%, transparent);
   border-radius: 4px;
@@ -353,7 +353,7 @@
 }
 .mx-card-grip:hover {
   opacity: 1;
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 .mx-card-grip:active {
   cursor: grabbing;
@@ -602,12 +602,12 @@
   fill: currentColor;
 }
 .mx-card-grip:hover {
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 .mx-card-grip:focus-visible {
   outline: 2px solid var(--mx-focus-ring);
   outline-offset: 1px;
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
 }
 .mx-card-grip:active {
   cursor: grabbing;
@@ -652,13 +652,13 @@
   background: var(--mx-panel-2);
   color: var(--mx-dim);
   border-radius: 4px;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   padding: 3px 5px;
   cursor: pointer;
 }
 .mx-grid-move:hover:not(:disabled) {
-  color: var(--mx-accent);
+  color: var(--mx-accent-text);
   border-color: var(--mx-accent);
 }
 .mx-grid-move:disabled {

@@ -392,7 +392,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
             <input
               ref={patchFileRef}
               type="file"
-              accept=".syx,.mid,.midi,.sysex"
+              accept=".syx,.sysex"
               className="mx-sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
