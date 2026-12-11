@@ -57,11 +57,13 @@ export interface SettingsBackupProps {
   steps: BackupStepProgress[];
   backup: BackupResult | null;
   onBackup: () => void;
+  onCancel: () => void;
   onDownload: () => void;
   libSource: string;
   libCount: number;
   libLoading: boolean;
   libError: string;
+  libWarning?: string;
   onLoadFile: (file: File) => void;
   /** flush volatile editor state before exporting the portable workspace */
   onBeforeWorkspaceExport?: () => void;
@@ -354,9 +356,10 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
         <button type="button" disabled={!backup.identified || backup.backingUp} onClick={backup.onBackup}>
           {backup.backingUp ? 'Backing up…' : 'Full backup (.syx)'}
         </button>
+        {backup.backingUp && <button type="button" onClick={backup.onCancel}>Cancel backup</button>}
         {backup.backup && (
           <button type="button" onClick={backup.onDownload}>
-            Download .syx ({(backup.backup.syx.length / 1024).toFixed(0)} KB)
+            {backup.backup.complete ? 'Download .syx' : 'Download partial .syx'} ({(backup.backup.syx.length / 1024).toFixed(0)} KB)
           </button>
         )}
       </div>
@@ -365,8 +368,9 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
         <ol className="set-backup-steps">
           {backup.steps.map((s, i) => s && (
             <li key={i} className={`set-backup-step set-backup-${s.state}`}>
-              {s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : '…'} {s.step}
+              {s.state === 'done' ? '✓' : s.state === 'partial' ? '⚠' : s.state === 'failed' ? '✗' : '…'} {s.step}
               {s.state === 'done' && <span className="dim"> — {s.objects} objects, {s.bytes} bytes</span>}
+              {s.state === 'partial' && <span> — {s.error}</span>}
               {s.state === 'failed' && <span> — {s.error}</span>}
             </li>
           ))}
@@ -393,6 +397,7 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
         <p className="set-note">Loaded {backup.libCount} objects ({backup.libSource}).</p>
       )}
       {backup.libError && <p className="set-note err">{backup.libError}</p>}
+      {backup.libWarning && <p className="set-note dim">{backup.libWarning}</p>}
       <p className="set-note dim">
         Importing a .syx only loads it into this browser for browsing/offline editing.
         Nothing is written to the synth.

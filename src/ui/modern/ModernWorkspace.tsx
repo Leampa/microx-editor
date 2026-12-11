@@ -67,6 +67,7 @@ export interface ModernWorkspaceProps {
   library: Library | null;
   libraryLoading: boolean;
   libraryError: string;
+  libraryWarning?: string;
   onLoadLibrary: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onSendToSynth: (p: Patch) => void;
@@ -437,7 +438,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
-      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
     {
       id: 'joystick', title: 'Joystick / XY', narrow: true,

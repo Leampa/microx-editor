@@ -8,6 +8,7 @@ interface Props {
   library: Library | null;
   loading?: boolean;
   error?: string;
+  warning?: string;
   onLoadFile: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onOpenArp?: (p: Patch) => void;
@@ -85,7 +86,7 @@ function backupCategoryNames(library: Library | null, kind: 'program' | 'combina
   return names.some((n) => n.length > 0) ? names : null;
 }
 
-export default function Librarian({ library, loading, error, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
+export default function Librarian({ library, loading, error, warning, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
@@ -147,6 +148,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
           </>
         )}
         {error && <p className="err">{error}</p>}
+        {warning && <p className="dim">{warning}</p>}
       </div>
     );
   }
@@ -167,6 +169,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
         <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="dim fileload">load .syx<input type="file" accept=".syx,.mid,.sysex" onChange={(e) => e.target.files?.[0] && onLoadFile(e.target.files[0])} /></label>
       </div>
+      {warning && <p className="dim">{warning}</p>}
       {(kind === 'program' || kind === 'combination') && (
         <div className="lib-categorybar">
           <label>

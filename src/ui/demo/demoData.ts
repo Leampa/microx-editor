@@ -268,5 +268,5 @@ export function buildDemoLibrary(): DemoLibrary {
   const counts: Record<string, number> = {};
   for (const p of patches) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
 
-  return { patches, counts, featuredProgram: programs[4]!, featuredCombination: combinations[0]! };
+  return { patches, counts, device: 'microX', skipped: 0, featuredProgram: programs[4]!, featuredCombination: combinations[0]! };
 }
