@@ -68,6 +68,7 @@ export interface ModernWorkspaceProps {
   libraryLoading: boolean;
   libraryError: string;
   libraryWarning?: string;
+  demoMode?: boolean;
   onLoadLibrary: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onSendToSynth: (p: Patch) => void;
@@ -438,7 +439,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
-      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} demoMode={props.demoMode} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
     {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
@@ -667,7 +668,7 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
   return (
     <div className="modern-wrap">
       <div className="modern-main">
-        {props.sessionRestore && !editor && (
+        {props.sessionRestore && (
           <div className="session-restore" role="region" aria-label="Unsaved browser session">
             <span className="session-restore-text">
               <strong>Unsaved edits</strong> from {new Date(props.sessionRestore.savedAt).toLocaleString()} (patch <strong>{props.sessionRestore.name || 'unnamed'}</strong>)

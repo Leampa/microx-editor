@@ -55,6 +55,8 @@ export interface ConnectionPanelProps {
   error: ConnectError | null;
   /** true once the pipeline reached ready at least once */
   ready: boolean;
+  /** true only when bidirectional live edit is actually active */
+  live?: boolean;
   onConnect: () => void;
   /** opens Settings → Device for manual port choice */
   onManualPorts: () => void;
@@ -79,7 +81,7 @@ function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): Re
   );
 }
 
-export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive, midiSupported = true }: ConnectionPanelProps): ReactNode {
+export function ConnectionPanel({ steps, running, error, ready, live = false, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive, midiSupported = true }: ConnectionPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState(false);
   const libraryFileRef = useRef<HTMLInputElement>(null);
   const started = CONNECT_STEP_ORDER.some((s) => steps[s].state !== 'pending');
@@ -93,7 +95,7 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
     if (collapsed) return null;
     return (
       <section className="conn-panel conn-readyline" aria-label="Connection status">
-        <span className="conn-ready-text"><span className="conn-led conn-led-live" aria-hidden="true" /> Ready — live sync active</span>
+        <span className={`conn-ready-text${live ? '' : ' conn-ready-warn'}`}><span className={`conn-led ${live ? 'conn-led-live' : 'conn-led-warn'}`} aria-hidden="true" /> {live ? 'Ready — live sync active' : 'Connected — editing locally, live sync is off'}</span>
         <button type="button" className="conn-dismiss" aria-label="Dismiss" onClick={() => setCollapsed(true)}>×</button>
       </section>
     );
@@ -101,6 +103,19 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
 
   return (
     <section className="conn-panel" aria-label="Connect your microX or X50">
+      {onLoadLibrary && (
+        <input
+          ref={libraryFileRef}
+          type="file"
+          accept=".syx,.mid,.midi,.sysex"
+          className="mx-sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onLoadLibrary(f);
+            e.target.value = '';
+          }}
+        />
+      )}
       {!started && !running && (!demoActive || !midiSupported) && (
         <div className="conn-hero">
           <div className="conn-hero-copy">
@@ -139,17 +154,6 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
                 <button type="button" className="conn-secondary" onClick={() => libraryFileRef.current?.click()}>
                   Choose .syx backup
                 </button>
-                <input
-                  ref={libraryFileRef}
-                  type="file"
-                  accept=".syx,.mid,.midi,.sysex"
-                  className="mx-sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) onLoadLibrary(f);
-                    e.target.value = '';
-                  }}
-                />
               </>
             )}
             <ol className="conn-howto">
@@ -190,6 +194,10 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
           <p className="conn-offline">
             You can also <strong>work offline</strong> — browsing and editing a backup file works without a synth.
           </p>
+          <div className="conn-error-actions conn-error-offline-actions">
+            {onExploreDemo && !demoActive && <button type="button" onClick={onExploreDemo}>Explore the demo</button>}
+            {onLoadLibrary && <button type="button" onClick={() => libraryFileRef.current?.click()}>Choose .syx backup</button>}
+          </div>
         </div>
       )}
     </section>

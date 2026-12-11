@@ -9,6 +9,7 @@ interface Props {
   loading?: boolean;
   error?: string;
   warning?: string;
+  demoMode?: boolean;
   onLoadFile: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onOpenArp?: (p: Patch) => void;
@@ -86,7 +87,7 @@ function backupCategoryNames(library: Library | null, kind: 'program' | 'combina
   return names.some((n) => n.length > 0) ? names : null;
 }
 
-export default function Librarian({ library, loading, error, warning, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
+export default function Librarian({ library, loading, error, warning, demoMode = false, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
@@ -161,9 +162,11 @@ export default function Librarian({ library, loading, error, warning, onLoadFile
             {k} <span className="dim">{library.counts[k]}</span>
           </button>
         ))}
-        <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
-          favorites <span className="dim">{favorites.length}</span>
-        </button>
+        {!demoMode && (
+          <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
+            favorites <span className="dim">{favorites.length}</span>
+          </button>
+        )}
       </nav>
       <div className="lib-toolbar">
         <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -188,13 +191,15 @@ export default function Librarian({ library, loading, error, warning, onLoadFile
           const cat = ci == null ? undefined : categories[ci];
           return (
             <div className="patchrow" key={`${p.kind}-${p.index}-${i}`}>
-              <button
-                type="button"
-                className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
-                aria-pressed={favKeys.has(favKeyOf(p))}
-                title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
-                onClick={() => onToggleFav(p)}
-              />
+              {!demoMode && (
+                <button
+                  type="button"
+                  className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
+                  aria-pressed={favKeys.has(favKeyOf(p))}
+                  title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
+                  onClick={() => onToggleFav(p)}
+                />
+              )}
               <span className="name">{patchName(p)}</span>
               <span className={`cat${cat ? '' : ' empty'}`} title={cat ? `${ci}: ${cat.full}` : undefined}>{cat?.short ?? ''}</span>
               {p.kind === 'arpPattern' && onOpenArp
