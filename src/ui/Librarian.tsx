@@ -1,5 +1,5 @@
 /** Librarian: browse/search every object in a backup, open patches or inspect arp patterns. */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { slotLabelOf, type Library } from '../core/library';
 import { patchName, type Patch } from '../core/model';
 import { readFavorites, toggleFavorite, type FavoriteEntry } from './shell/profile';
@@ -86,6 +86,7 @@ function backupCategoryNames(library: Library | null, kind: 'program' | 'combina
 }
 
 export default function Librarian({ library, loading, error, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -119,9 +120,32 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
 
   if (!library) {
     return (
-      <div>
-        <p>{loading ? 'Looking for the local validated backup…' : 'Load a .syx backup to browse every sound in the synth.'}</p>
-        <input type="file" accept=".syx,.mid,.sysex" onChange={(e) => e.target.files?.[0] && onLoadFile(e.target.files[0])} />
+      <div className="lib-empty">
+        <div className="lib-empty-copy">
+          <strong>{loading ? 'Preparing the offline librarian…' : 'Browse a backup offline'}</strong>
+          <p className="dim">
+            Load a microX/X50 <code>.syx</code> backup to inspect programs, combinations,
+            multis, drum kits, arpeggio patterns and ext.control setups. Nothing leaves this browser.
+          </p>
+        </div>
+        {!loading && (
+          <>
+            <button type="button" className="lib-emptybtn" onClick={() => fileRef.current?.click()}>
+              Choose .syx backup
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".syx,.mid,.sysex"
+              className="mx-sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onLoadFile(f);
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
         {error && <p className="err">{error}</p>}
       </div>
     );

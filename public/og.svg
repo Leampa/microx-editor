@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="lcd" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a1719"/>
+      <stop offset="1" stop-color="#4a0b0d"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0v32" fill="none" stroke="#ffffff" stroke-opacity=".045"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="#0d0d0f"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect x="54" y="54" width="1092" height="522" rx="34" fill="#17171b" stroke="#33333a" stroke-width="2"/>
+  <rect x="92" y="96" width="1016" height="178" rx="17" fill="#08080a"/>
+  <rect x="105" y="109" width="990" height="152" rx="9" fill="url(#lcd)"/>
+  <text x="138" y="207" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="82" font-weight="800" letter-spacing="4" fill="#f1eee6">PATCH<tspan fill="#ffb14e" filter="url(#glow)">:7A</tspan></text>
+  <text x="142" y="242" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="21" font-weight="700" letter-spacing="5" fill="#ffd694" opacity=".9">SYSEX FAMILY 0x7A</text>
+  <text x="98" y="350" font-family="-apple-system,SF Pro Display,Arial,sans-serif" font-size="58" font-weight="750" letter-spacing="-2" fill="#f1eee6">The missing screen.</text>
+  <text x="98" y="418" font-family="-apple-system,SF Pro Display,Arial,sans-serif" font-size="58" font-weight="750" letter-spacing="-2" fill="#f1eee6">The missing sequencer.</text>
+  <text x="100" y="478" font-family="-apple-system,SF Pro Text,Arial,sans-serif" font-size="27" fill="#a9a49a">Browser editor · SysEx librarian · multi-lane sequencer · RAM-safe</text>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" font-weight="700" letter-spacing="2">
+    <rect x="98" y="512" width="153" height="36" rx="18" fill="#2a1214" stroke="#713034"/>
+    <text x="123" y="536" fill="#f0a13e">NO INSTALL</text>
+    <rect x="267" y="512" width="127" height="36" rx="18" fill="#2a1214" stroke="#713034"/>
+    <text x="292" y="536" fill="#f0a13e">WEB MIDI</text>
+    <rect x="410" y="512" width="151" height="36" rx="18" fill="#2a1214" stroke="#713034"/>
+    <text x="435" y="536" fill="#f0a13e">SEQUENCER</text>
+    <rect x="577" y="512" width="151" height="36" rx="18" fill="#2a1214" stroke="#713034"/>
+    <text x="602" y="536" fill="#f0a13e">OFFLINE .SYX</text>
+  </g>
+</svg>

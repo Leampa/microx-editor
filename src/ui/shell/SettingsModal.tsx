@@ -15,7 +15,7 @@ import { MODERN_LAYOUT_KEY, MODERN_MODULES } from '../modern/ModernWorkspace';
 import { SPEC, isParam } from '../../core/spec';
 import type { MidiPortInfo } from '../../midi/link';
 import type { BackupStepProgress, BackupResult } from '../../midi/session';
-import { exportProfile, importProfileText } from './profile';
+import { exportWorkspace, importWorkspaceText } from './profile';
 
 export type SettingsSection = 'appearance' | 'workspace' | 'device' | 'backup' | 'project';
 
@@ -62,6 +62,8 @@ export interface SettingsBackupProps {
   libLoading: boolean;
   libError: string;
   onLoadFile: (file: File) => void;
+  /** flush volatile editor state before exporting the portable workspace */
+  onBeforeWorkspaceExport?: () => void;
 }
 
 export interface SettingsModalProps {
@@ -336,7 +338,8 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
   return (
     <div className="set-section-body">
       <p className="set-note">
-        This editor never writes to flash memory; edits live in the synth&apos;s RAM edit buffer.
+        Patch7A never sends flash-write/store commands. Edits live in the synth&apos;s volatile
+        RAM edit buffer unless you deliberately store them from the hardware panel.
       </p>
       <div className="set-subhead">Full backup</div>
       <div className="set-actions">
@@ -386,13 +389,13 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
         Importing a .syx only loads it into this browser for browsing/offline editing.
         Nothing is written to the synth.
       </p>
-      <div className="set-subhead">App profile (browser data)</div>
+      <div className="set-subhead">Portable workspace (browser data)</div>
       <div className="set-actions">
-        <button type="button" onClick={exportProfile} title="download every app preference as one versioned JSON file: favorites, sequencer slots and sketches, module layouts, visualizer state, settings">
-          Export profile (.json)
+        <button type="button" onClick={() => { backup.onBeforeWorkspaceExport?.(); exportWorkspace(); }} title="download one versioned JSON file: current program edit-buffer autosave, sequencer slots and sketches, favorites, module layout, theme, visualizer state and settings">
+          Export workspace (.json)
         </button>
-        <label className="set-importlbl" title="restore a previously exported profile — merges, never deletes what the file does not mention">
-          Import profile
+        <label className="set-importlbl" title="restore a previously exported workspace — merges, never deletes what the file does not mention">
+          Import workspace
           <input
             type="file"
             accept="application/json,.json"
@@ -402,8 +405,8 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
               e.target.value = '';
               if (!f) return;
               void f.text().then((text) => {
-                const r = importProfileText(text);
-                setProfileMsg(r ? `Profile restored (${r.restored} keys) — reload the app to apply everything.` : 'Not a valid mIniX profile file.');
+                const r = importWorkspaceText(text);
+                setProfileMsg(r ? `Workspace restored (${r.restored} keys) — reload the app to apply everything.` : 'Not a valid Patch7A workspace file.');
               });
             }}
           />
@@ -411,42 +414,69 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
       </div>
       {profileMsg && <p className="set-note">{profileMsg}</p>}
       <p className="set-note dim">
-        Favorites, sequencer slots, layouts and preferences live in this browser&apos;s storage.
-        Clearing site data erases them — the profile file is the backup you keep or share.
+        The current program autosave, favorites, sequencer slots, layouts, theme and preferences
+        live in this browser&apos;s storage. Clearing site data erases them — the workspace file
+        is the portable backup you keep or share. It does not contain or transmit flash writes.
       </p>
     </div>
   );
 }
 
-function ProjectLink({ label, url }: { label: string; url: string }): ReactNode {
-  if (!url) {
-    return (
-      <div className="set-field">
-        <span className="set-label">{label}</span>
-        <span className="set-static dim">Not configured yet (edit src/ui/shell/projectLinks.ts)</span>
-      </div>
-    );
-  }
+function ProjectLink({ label, url, text }: { label: string; url: string; text?: string }): ReactNode {
+  if (!url) return null;
   return (
     <div className="set-field">
       <span className="set-label">{label}</span>
-      <a className="set-link" href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a>
+      <a className="set-link" href={url} target="_blank" rel="noreferrer">{text ?? url.replace(/^https?:\/\//, '')}</a>
     </div>
   );
 }
+
+const UPSTREAM_MIT_NOTICE = `MIT License
+
+Copyright (c) 2026 X50 Editor contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
 
 function ProjectSection(): ReactNode {
   return (
     <div className="set-section-body">
       <p className="set-project-blurb">
-        <strong>mIniX Sync project</strong> — a web editor/librarian for the Korg microX
-        (X50 secondary), built especially for units with dead screens where the browser
-        becomes the display. Offline-first, RAM-safe: nothing is ever written to flash.
+        <strong>PATCH:7A</strong> — an unofficial browser editor, librarian and step
+        sequencer for the Korg microX and X50. Born as a dead-screen rescue tool, built
+        as a modern cross-platform control surface. Offline-first, RAM-safe: nothing is
+        ever written to flash.
       </p>
-      <ProjectLink label="GitHub repository" url={PROJECT_LINKS.repo} />
-      <ProjectLink label="Upstream core (x50-editor, MIT)" url={PROJECT_LINKS.upstream} />
-      <ProjectLink label="Donate" url={PROJECT_LINKS.donate} />
-      <ProjectLink label="Community" url={PROJECT_LINKS.community} />
+      <ProjectLink label="Developer" url={PROJECT_LINKS.developer} text="@Leampa" />
+      {PROJECT_LINKS.repo && <ProjectLink label="GitHub repository" url={PROJECT_LINKS.repo} />}
+      {PROJECT_LINKS.donate && <ProjectLink label="Tips / Ko-fi" url={PROJECT_LINKS.donate} />}
+      {PROJECT_LINKS.community && <ProjectLink label="Community" url={PROJECT_LINKS.community} />}
+      <details className="set-legal">
+        <summary>Open-source attribution</summary>
+        <p className="set-note dim">
+          Portions of the Patch7A protocol core derive from upstream MIT-licensed
+          reference code. The interface, hardware validation, microX extensions,
+          librarian, sequencer and browser workflow are original to this project.
+        </p>
+        <ProjectLink label="x50-editor reference core (MIT)" url={PROJECT_LINKS.upstream} />
+        <pre>{UPSTREAM_MIT_NOTICE}</pre>
+      </details>
     </div>
   );
 }

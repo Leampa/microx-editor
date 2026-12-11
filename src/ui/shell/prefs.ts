@@ -1,5 +1,5 @@
 /**
- * User preferences for the mIniX Sync shell — density, pinned header parameter,
+ * User preferences for the PATCH:7A shell — density, pinned header parameter,
  * discard confirmation, auto-connect. Module-level store + useSyncExternalStore,
  * persisted (versioned) in localStorage; density is applied to <html data-density>.
  */
