@@ -761,7 +761,7 @@ export default function App() {
     const blob = new Blob([backup.syx.buffer as ArrayBuffer], { type: 'application/octet-stream' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `microx-backup-${new Date().toISOString().slice(0, 10)}.syx`;
+    a.download = `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -803,7 +803,7 @@ export default function App() {
         setStep('ports', { state: 'error' });
         setConnectError({
           step: 'ports',
-          title: 'No microX ports found',
+          title: 'No microX/X50 ports found',
           hint: 'Check the USB cable, make sure the synth is powered on, and close other apps that may hold the MIDI port. You can also choose the ports manually.',
         });
         return;
@@ -825,7 +825,7 @@ export default function App() {
         return;
       }
       setStep('identify', { state: 'done', detail: `${id.model} · ch ${id.channel + 1}` });
-      toast('Connected to microX', 'ok');
+      toast(`Connected to ${id.model}`, 'ok');
 
       // 4 — device mode (non-PROG is a warning, not a blocker: the current-program
       //    dump still returns the program edit buffer in COMBI PLAY)
@@ -992,12 +992,14 @@ export default function App() {
     return (
       <main className="app-shell narrow-shell">
         <div className="unsupported-brand">
-          <span className="hdr-wordmark">microX</span>{' '}
-          <span className="hdr-project">Sync project</span>
+          <span className="hdr-wordmark" aria-label="PATCH:7A">
+            <span className="hdr-wordmark-patch">PATCH</span><span className="hdr-wordmark-id">:7A</span>
+          </span>{' '}
+          <span className="hdr-project">microX / X50 editor</span>
         </div>
-        <h1>mIniX Sync project</h1>
+        <h1>Browser editor for Korg microX and X50</h1>
         <p className="err">This browser does not support Web MIDI.</p>
-        <p>Use Chrome, Edge, Opera or Firefox 108+ on desktop.</p>
+        <p>Use Chrome or Edge on desktop for the most reliable Web MIDI + SysEx support.</p>
       </main>
     );
   }
@@ -1039,6 +1041,7 @@ export default function App() {
         ready={connectReady && !connectError}
         onConnect={() => void connect()}
         onManualPorts={() => openSettings('device')}
+        onLoadLibrary={(file) => void backupLib.loadFile(file)}
       />
 
       {viewMode === 'modern' ? (
@@ -1096,6 +1099,19 @@ export default function App() {
         </section>
       )}
 
+      <footer className="app-footer">
+        <p>
+          <strong>PATCH:7A</strong> is an independent, unofficial browser tool. Korg, microX,
+          X50 and Triton are trademarks of Korg Inc.; this project is not affiliated with,
+          endorsed by, or sponsored by Korg.
+        </p>
+        <p>
+          Edits are transmitted to the synth&apos;s RAM edit buffer only — Patch7A never issues
+          flash-write/store commands. If you store a sound from the hardware panel, that remains
+          a deliberate action on the synth, outside the app.
+        </p>
+      </footer>
+
       <SettingsModal
         open={settingsOpen}
         initialSection={settingsSection}
@@ -1133,6 +1149,12 @@ export default function App() {
           libLoading: backupLib.loading,
           libError: backupLib.error,
           onLoadFile: (file) => void backupLib.loadFile(file),
+          onBeforeWorkspaceExport: () => {
+            const ed = editorRef.current;
+            if (ed?.patch.kind === 'program') {
+              saveSessionSnapshot({ name: patchName(ed.patch), dirty: ed.dirty, data: ed.data });
+            }
+          },
         }}
       />
 

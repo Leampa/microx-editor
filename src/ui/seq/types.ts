@@ -64,6 +64,10 @@ export interface SeqSong {
   /** steps per beat: 4 = 16ths (default), 2 = 8ths, 8 = 32ths */
   stepsPerBeat: number;
   lanes: SeqLane[];
+  /** optional transport metadata stored in song files (bpm, 20..300) */
+  tempo?: number;
+  /** optional transport metadata stored in song files (percent, 0..75) */
+  swing?: number;
   mode?: 'layers' | 'song';
   /** ordered playback list for song mode — empty chain falls back to layers behavior */
   chain?: SeqChainBlock[];
@@ -214,6 +218,8 @@ export function normalizeSong(song: SeqSong): SeqSong {
     });
   if (!lanes.length) lanes.push(emptyLane('A'));
   const out: SeqSong = { length, stepsPerBeat, lanes };
+  if (typeof song.tempo === 'number' && Number.isFinite(song.tempo)) out.tempo = Math.min(Math.max(song.tempo, SEQ_LIMITS.minTempo), SEQ_LIMITS.maxTempo);
+  if (typeof song.swing === 'number' && Number.isFinite(song.swing)) out.swing = Math.min(Math.max(song.swing, 0), SEQ_LIMITS.maxSwing);
   if (song.mode === 'song') out.mode = 'song';
   if (chain.length) out.chain = chain;
   return out;
@@ -245,18 +251,18 @@ export function chainAdvance(chain: SeqChainBlock[], pos: ChainPos): ChainPos {
   return { entry, barsLeft: chain[entry]!.repeats };
 }
 
-/** song file format v2; parseSong also reads v1 single-map files (they become lane A) */
+/** song file format v3; parseSong also reads v2 lane files and v1 single-map files */
 export function serializeSong(song: SeqSong): string {
   const s = normalizeSong(song);
-  return JSON.stringify({ v: 2, length: s.length, stepsPerBeat: s.stepsPerBeat, lanes: s.lanes, mode: s.mode, chain: s.chain });
+  return JSON.stringify({ v: 3, length: s.length, stepsPerBeat: s.stepsPerBeat, tempo: s.tempo, swing: s.swing, lanes: s.lanes, mode: s.mode, chain: s.chain });
 }
 
 export function parseSong(json: string): SeqSong | null {
   try {
-    const raw = JSON.parse(json) as { v?: number; length?: number; stepsPerBeat?: number; lanes?: SeqLane[]; events?: SeqPattern['events']; mode?: SeqSong['mode']; chain?: SeqChainBlock[] };
+    const raw = JSON.parse(json) as { v?: number; length?: number; stepsPerBeat?: number; tempo?: number; swing?: number; lanes?: SeqLane[]; events?: SeqPattern['events']; mode?: SeqSong['mode']; chain?: SeqChainBlock[] };
     if (typeof raw !== 'object' || raw === null || typeof raw.length !== 'number') return null;
     if (Array.isArray(raw.lanes)) {
-      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, lanes: raw.lanes, mode: raw.mode as SeqSong['mode'], chain: raw.chain as SeqSong['chain'] });
+      return normalizeSong({ length: raw.length, stepsPerBeat: raw.stepsPerBeat ?? 4, tempo: raw.tempo, swing: raw.swing, lanes: raw.lanes, mode: raw.mode as SeqSong['mode'], chain: raw.chain as SeqSong['chain'] });
     }
     if (raw.events && typeof raw.events === 'object') {
       // v1 single-map migration

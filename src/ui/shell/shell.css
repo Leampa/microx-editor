@@ -1,5 +1,5 @@
 /**
- * mIniX Sync shell — header, connection panel, settings modal, toasts.
+ * PATCH:7A shell — header, connection panel, settings modal, toasts.
  * Hardware-inspired: compact uppercase labels, thin rules, LED glows, LCD chip.
  * Theming comes entirely from the design tokens (--mx-*) so all three
  * themes (microx-white / microx-black / night) stay coherent.
@@ -44,10 +44,28 @@
   min-width: 0;
 }
 .hdr-wordmark {
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--mx-mono-font);
+  font-size: 18px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
   color: var(--mx-text);
+  line-height: 1;
+}
+.hdr-wordmark-patch {
+  letter-spacing: 0.08em;
+}
+.hdr-wordmark-id {
+  margin-left: 1px;
+  padding: 1px 4px 2px;
+  border-radius: 4px;
+  color: var(--mx-lcd-ink);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 40%),
+    var(--mx-lcd-bg);
+  text-shadow: 0 0 7px color-mix(in srgb, var(--mx-lcd-ink) 70%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mx-lcd-frame) 82%, transparent);
 }
 .hdr-project {
   font-size: 10px;
@@ -357,11 +375,70 @@
   color: var(--mx-text);
 }
 
-.conn-idle {
+.conn-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
+  gap: 22px;
+  align-items: stretch;
+}
+.conn-hero-copy {
+  min-width: 0;
+  padding: 8px 0 4px 4px;
+  border-left: 3px solid var(--mx-accent);
+  padding-left: 16px;
+}
+.conn-kicker {
+  font-family: var(--mx-mono-font);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--mx-accent);
+  margin-bottom: 7px;
+}
+.conn-hero h1 {
+  margin: 0;
+  max-width: 760px;
+  font-size: clamp(27px, 4vw, 43px);
+  line-height: 1.03;
+  letter-spacing: -0.045em;
+  color: var(--mx-text);
+}
+.conn-lede {
+  max-width: 72ch;
+  margin: 12px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--mx-dim);
+}
+.conn-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.conn-badges span {
+  border: 1px solid color-mix(in srgb, var(--mx-accent) 45%, var(--mx-module-border));
+  border-radius: 999px;
+  padding: 3px 9px;
+  color: var(--mx-accent-2);
+  background: color-mix(in srgb, var(--mx-accent) 7%, transparent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.conn-actioncard {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 9px;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--mx-module-border);
+  border-radius: calc(var(--mx-radius) - 2px);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 42%),
+    var(--mx-panel-2);
 }
 .conn-bigbtn {
   font-size: 15px;
@@ -385,6 +462,61 @@
 .conn-offline code {
   display: inline;
   font-size: 11px;
+}
+.conn-secondary {
+  border: 1px solid var(--mx-module-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mx-text);
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.conn-secondary:hover {
+  border-color: var(--mx-accent);
+  color: var(--mx-accent);
+}
+.conn-howto {
+  margin: 2px 0 0;
+  padding-left: 20px;
+  color: var(--mx-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.conn-howto li + li {
+  margin-top: 3px;
+}
+.conn-actioncard .conn-offline {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+@media (max-width: 900px) {
+  .conn-hero {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .conn-panel {
+    padding: 10px;
+  }
+  .conn-hero-copy,
+  .conn-actioncard {
+    min-width: 0;
+  }
+  .conn-hero-copy {
+    padding-left: 12px;
+  }
+  .conn-hero h1 {
+    font-size: 28px;
+    overflow-wrap: break-word;
+  }
+  .conn-kicker {
+    letter-spacing: 0.1em;
+  }
+  .conn-howto {
+    padding-left: 18px;
+  }
 }
 
 .conn-steps {
@@ -785,6 +917,36 @@
   max-width: 65ch;
   margin: 0 0 8px;
 }
+.set-legal {
+  max-width: 72ch;
+  border: 1px solid var(--mx-module-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--mx-panel-2) 55%, transparent);
+}
+.set-legal summary {
+  cursor: pointer;
+  color: var(--mx-dim);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.set-legal[open] summary {
+  margin-bottom: 8px;
+  color: var(--mx-text);
+}
+.set-legal pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-top: 1px solid var(--mx-module-border);
+  margin: 10px 0 0;
+  padding-top: 9px;
+  color: var(--mx-dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
 .set-density {
   display: flex;
   gap: 8px;
@@ -929,6 +1091,29 @@
   .hdr-led-connecting {
     animation: none;
   }
+}
+
+/* --------------------------------------------------------------- footer */
+
+.app-footer {
+  margin-top: 28px;
+  padding: 14px 2px 0;
+  border-top: 1px solid var(--mx-module-border);
+  color: var(--mx-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.app-footer p {
+  margin: 0;
+  max-width: 96ch;
+}
+.app-footer p + p {
+  margin-top: 4px;
+}
+.app-footer strong {
+  color: var(--mx-text);
+  font-family: var(--mx-mono-font);
+  letter-spacing: 0.05em;
 }
 
 /* unsupported-browser screen + collapsible log */

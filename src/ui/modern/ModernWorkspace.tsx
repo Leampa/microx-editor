@@ -33,6 +33,7 @@ export const MODERN_LAYOUT_KEY = 'modern-v2';
 export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow?: boolean; defaultHidden?: boolean }[] = [
   { id: 'program', title: 'Program', wide: true },
   { id: 'combi', title: 'Combination', wide: true },
+  { id: 'library', title: 'Librarian', wide: true },
   { id: 'joystick', title: 'Joystick / XY', narrow: true },
   { id: 'master', title: 'Master volume', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
@@ -48,9 +49,8 @@ export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow
   { id: 'fx', title: 'Effects', wide: true },
   { id: 'arp', title: 'Arpeggiator' },
   { id: 'arpview', title: 'Arp pattern grid', wide: true },
-  { id: 'testkeys', title: 'Test keyboard', wide: true },
+  { id: 'testkeys', title: 'Test keyboard', wide: true, defaultHidden: true },
   { id: 'seq', title: 'Step sequencer', wide: true },
-  { id: 'library', title: 'Librarian', wide: true },
 ];
 
 const params = SPEC.tables.program.fields.filter(isParam);
@@ -444,6 +444,10 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ),
     },
     {
+      id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
+      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+    },
+    {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
       info: 'Virtual performance joystick. X is 14-bit pitch bend, Y+ is CC1 and Y− is CC2. These are channel messages only — they never edit the program or write flash.',
       render: () => <JoystickPad connected={props.connected} onSendPitchBend={props.onSendPitchBend} onSendCC={props.onSendCC} />,
@@ -608,7 +612,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },
     {
-      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true, badge: 'dev',
+      id: 'testkeys', title: 'Test keyboard', subtitle: 'MIDI note transmitter / arp probe', wide: true, badge: 'dev', defaultHidden: true,
       render: () => (
         <ArpTestKeyboard
           onSendNote={props.onSendNote}
@@ -660,11 +664,12 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
         />
       ) : <p className="dim">Connect the synth to use the sequencer — playback and recording need MIDI out/in.</p>,
     },
-    {
-      id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
-      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
-    },
   ];
+
+  // Before any program is loaded, don't present a wall of disabled oscillator/filter
+  // cards. They appear as soon as a synth dump or offline .syx program opens the editor.
+  const editorModuleIds = new Set(['osc1', 'osc2', 'filter1', 'filter2', 'amp', 'mod', 'viz-filter1', 'viz-filter2', 'viz-amp', 'viz-mod', 'fx', 'arp']);
+  const visibleModules = editor ? modules : modules.filter((m) => !editorModuleIds.has(m.id));
 
   return (
     <div className="modern-wrap">
@@ -681,7 +686,7 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
             </span>
           </div>
         )}
-        <ModuleGrid storageKey={MODERN_LAYOUT_KEY} modules={modules} />
+        <ModuleGrid storageKey={MODERN_LAYOUT_KEY} modules={visibleModules} />
       </div>
       <PerfCcRail editor={editor} values={props.perfCC} arpCtl={props.arpCtl} onReset={props.onResetCC} onSendArpNrpn={props.onSendArpNrpn} />
     </div>
@@ -689,5 +694,5 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
 }
 
 function EmptyEditor() {
-  return <p className="dim">Fetch or open a program first — the current-program edit buffer is the canonical editor state.</p>;
+  return <p className="dim">Connect a synth or open a .syx program to activate this editor module.</p>;
 }
