@@ -29,6 +29,7 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
 
 export interface SettingsDeviceProps {
   connected: boolean;
+  midiSupported: boolean;
   identityText?: string;
   deviceMode?: string;
   inputs: MidiPortInfo[];
@@ -289,36 +290,43 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
       {device.deviceMode && (
         <div className="set-field"><span className="set-label">Device mode</span><span className="set-static">{device.deviceMode}</span></div>
       )}
-      <div className="set-field">
-        <span className="set-label">Input port</span>
-        <select value={device.inId} onChange={(e) => device.onInId(e.target.value)}>
-          <option value="">—</option>
-          {device.inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </div>
-      <div className="set-field">
-        <span className="set-label">Output port</span>
-        <select value={device.outId} onChange={(e) => device.onOutId(e.target.value)}>
-          <option value="">—</option>
-          {device.outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </div>
-      <div className="set-field set-field-row">
-        <span className="set-label" id="autoconnect-label">Auto-connect on load when MIDI permission is already granted</span>
-        <Switch
-          checked={prefs.autoConnect}
-          onChange={(v) => setPref('autoConnect', v)}
-          aria-labelledby="autoconnect-label"
-        />
-      </div>
+      {!device.midiSupported && (
+        <p className="set-note">This browser has no Web MIDI. Offline editing remains available; use Chrome or Edge on desktop to connect a synth.</p>
+      )}
+      {device.midiSupported && (
+        <>
+          <div className="set-field">
+            <span className="set-label">Input port</span>
+            <select value={device.inId} onChange={(e) => device.onInId(e.target.value)}>
+              <option value="">—</option>
+              {device.inputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div className="set-field">
+            <span className="set-label">Output port</span>
+            <select value={device.outId} onChange={(e) => device.onOutId(e.target.value)}>
+              <option value="">—</option>
+              {device.outputs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div className="set-field set-field-row">
+            <span className="set-label" id="autoconnect-label">Auto-connect on load when MIDI permission is already granted</span>
+            <Switch
+              checked={prefs.autoConnect}
+              onChange={(v) => setPref('autoConnect', v)}
+              aria-labelledby="autoconnect-label"
+            />
+          </div>
+        </>
+      )}
       <div className="set-subhead">Advanced actions</div>
       <div className="set-actions">
-        <button type="button" disabled={device.busy} onClick={device.onConnect}>Connect</button>
-        <button type="button" disabled={device.busy || !device.inId || !device.outId} onClick={device.onIdentify}>Identify</button>
-        <button type="button" disabled={device.busy || !device.connected} onClick={device.onModeState}>Mode &amp; state</button>
-        <button type="button" disabled={device.busy || !device.connected} onClick={device.onDumpProgram}>Dump current program</button>
-        <button type="button" disabled={device.busy || !device.canEditProgram} onClick={device.onEditProgram}>Edit current program</button>
-        <button type="button" disabled={device.busy || !device.canRefresh} onClick={device.onRefresh}>Refresh from synth</button>
+        <button type="button" disabled={!device.midiSupported || device.busy} onClick={device.onConnect}>Connect</button>
+        <button type="button" disabled={!device.midiSupported || device.busy || !device.inId || !device.outId} onClick={device.onIdentify}>Identify</button>
+        <button type="button" disabled={!device.midiSupported || device.busy || !device.connected} onClick={device.onModeState}>Mode &amp; state</button>
+        <button type="button" disabled={!device.midiSupported || device.busy || !device.connected} onClick={device.onDumpProgram}>Dump current program</button>
+        <button type="button" disabled={!device.midiSupported || device.busy || !device.canEditProgram} onClick={device.onEditProgram}>Edit current program</button>
+        <button type="button" disabled={!device.midiSupported || device.busy || !device.canRefresh} onClick={device.onRefresh}>Refresh from synth</button>
       </div>
       <div className="set-subhead">Activity log {device.log?.length ? `(${device.log.length})` : ''}</div>
       {device.log?.length ? (
@@ -406,7 +414,7 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
               if (!f) return;
               void f.text().then((text) => {
                 const r = importWorkspaceText(text);
-                setProfileMsg(r ? `Workspace restored (${r.restored} keys) — reload the app to apply everything.` : 'Not a valid Patch7A workspace file.');
+                setProfileMsg(r ? `Workspace restored ${r.restored}, skipped ${r.skipped} — reload the app to apply everything.` : 'Not a valid Patch7A workspace file.');
               });
             }}
           />

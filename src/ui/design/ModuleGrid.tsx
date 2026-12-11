@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { ModuleCard } from './ModuleCard';
+import { ErrorBoundary } from '../shell/ErrorBoundary';
 
 export interface ModuleDef {
   id: string;
@@ -268,6 +269,19 @@ function spanClass(wide: boolean, override: number | undefined): string {
   return '';
 }
 
+function ModuleBody({ render }: { render: () => ReactNode }): ReactNode {
+  return render();
+}
+
+function moduleCrashFallback(_error: Error, retry: () => void): ReactNode {
+  return (
+    <div className="mx-module-crash" role="alert">
+      <span>This module crashed —</span>
+      <button type="button" className="mx-btn mx-btn-small" onClick={retry}>Retry</button>
+    </div>
+  );
+}
+
 export function ModuleGrid({
   modules,
   storageKey,
@@ -419,7 +433,9 @@ export function ModuleGrid({
                     dragging={dragId === id}
                     dragHandleProps={gripProps(id)}
                   >
-                    {mod.render()}
+                    <ErrorBoundary fallback={moduleCrashFallback}>
+                      <ModuleBody render={mod.render} />
+                    </ErrorBoundary>
                   </ModuleCard>
                 </div>
               );

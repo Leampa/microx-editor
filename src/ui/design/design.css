@@ -34,6 +34,21 @@
   font-size: 12px;
 }
 
+/* --------------------------------------------------------- error recovery */
+
+.mx-module-crash {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--mx-danger) 55%, transparent);
+  border-radius: var(--mx-radius-sm);
+  color: var(--mx-danger);
+  background: color-mix(in srgb, var(--mx-danger) 9%, transparent);
+  font-size: 12px;
+}
+
 /* ------------------------------------------------------------------- knob */
 
 .mx-knob-field {

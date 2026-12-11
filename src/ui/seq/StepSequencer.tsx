@@ -18,9 +18,10 @@ import { SeqMetronome } from './metronome';
 import { SeqGrid, noteName } from './SeqGrid';
 import {
   addNote, chainAdvance, chainBlockPattern, chainStagePosition, emptySong, laneAudible, lanePattern, LANE_NAMES, mergeSong,
-  normalizeSong, notesAt, parseSong, removeNote, SEQ_MAX_LANES, serializeSong,
+  normalizeSong, notesAt, parseSlots, parseSong, removeNote, SEQ_MAX_LANES, serializeSong,
   type ChainPos, type SeqChainBlock, type SeqLane, type SeqPattern, type SeqSong,
 } from './types';
+import { downloadBlob } from '../download';
 
 export interface StepSequencerProps {
   host: SeqHost;
@@ -87,13 +88,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const [clickVol, setClickVol] = useState(70);
   const [entryStep, setEntryStep] = useState(0);
   const [slotName, setSlotName] = useState('');
-  const [slots, setSlots] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(`${storageKey}-slots`) ?? '{}') as Record<string, string>;
-    } catch {
-      return {};
-    }
-  });
+  const [slots, setSlots] = useState<Record<string, string>>(() => parseSlots(localStorage.getItem(`${storageKey}-slots`)));
+  const [loadedSlot, setLoadedSlot] = useState('');
+  const [slotMsg, setSlotMsg] = useState('');
   const [zoom, setZoom] = useState(26);
   const [vzoom, setVzoom] = useState(15);
   const [playhead, setPlayhead] = useState<number | null>(null);
@@ -108,6 +105,19 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   activeLaneRef.current = activeLane;
 
   const serializeCurrentSong = () => serializeSong({ ...songRef.current, tempo: tempoRef.current, swing });
+  const slotMsgTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const showSlotMsg = (msg: string) => {
+    setSlotMsg(msg);
+    if (slotMsgTimerRef.current) window.clearTimeout(slotMsgTimerRef.current);
+    slotMsgTimerRef.current = window.setTimeout(() => setSlotMsg(''), 6000);
+  };
+  useEffect(() => () => {
+    if (slotMsgTimerRef.current) window.clearTimeout(slotMsgTimerRef.current);
+  }, []);
+  const persistSlots = (next: Record<string, string>) => {
+    setSlots(next);
+    try { localStorage.setItem(`${storageKey}-slots`, JSON.stringify(next)); } catch { /* quota */ }
+  };
 
   /* In song mode the engine always plays ONE lane's loop. The chain defines which
    * lane plays for how many loops; at each emitted bar boundary (step 0) we consume
@@ -321,6 +331,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       setPlaying(false);
     } else {
       pausedRef.current = false;
+      if (clickOn) metro.prime();
       engine.play();
       setPlaying(true);
     }
@@ -695,7 +706,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         )}
       </div>
       <div className="seq-slots">
-        <select value="" onChange={(e) => {
+        <select value={loadedSlot} onChange={(e) => {
           const name = e.target.value;
           if (!name) return;
           const s = parseSong(slots[name] ?? '');
@@ -705,6 +716,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             if (s.swing != null) setSwing(s.swing);
             setSelection(new Set());
             setActiveLane(0);
+            setLoadedSlot(name);
+          } else {
+            showSlotMsg('Slot is invalid');
           }
         }} title="load a saved song slot (lanes included)">
           <option value="">load slot…</option>
@@ -713,20 +727,24 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
         <input type="text" value={slotName} onChange={(e) => setSlotName(e.target.value)} placeholder="slot name" aria-label="slot name" />
         <button type="button" className="seq-mode" onClick={() => {
           const name = slotName.trim() || `sketch ${Object.keys(slots).length + 1}`;
-          const next = { ...slots, [name]: serializeCurrentSong() };
-          setSlots(next);
-          try { localStorage.setItem(`${storageKey}-slots`, JSON.stringify(next)); } catch { /* quota */ }
+          if (Object.prototype.hasOwnProperty.call(slots, name) && !window.confirm(`Overwrite slot "${name}"?`)) return;
+          persistSlots({ ...slots, [name]: serializeCurrentSong() });
           setSlotName('');
+          showSlotMsg(`Saved "${name}"`);
         }}>save</button>
+        <button type="button" className="seq-mode" disabled={!loadedSlot || !Object.prototype.hasOwnProperty.call(slots, loadedSlot)} title="delete the currently loaded slot" onClick={() => {
+          if (!loadedSlot || !window.confirm(`Delete slot "${loadedSlot}"?`)) return;
+          const next = { ...slots };
+          delete next[loadedSlot];
+          persistSlots(next);
+          showSlotMsg(`Deleted "${loadedSlot}"`);
+          setLoadedSlot('');
+        }}>delete</button>
         <button type="button" className="seq-mode" title="download the current sketch plus every slot as a full-fidelity Patch7A JSON file" onClick={() => {
           const now = new Date();
           const payload = { app: 'patch7a', kind: 'patch7a-seq', v: 2, exportedAt: now.toISOString(), current: serializeCurrentSong(), slots };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = `patch7a-seq-${now.toISOString().slice(0, 10)}.json`;
-          a.click();
-          URL.revokeObjectURL(a.href);
+          downloadBlob(blob, `patch7a-seq-${now.toISOString().slice(0, 10)}.json`);
         }}>export</button>
         <label className="seq-mode seq-importlbl" title="load a Patch7A sequencer JSON file — slots merge, never delete; the archived current sketch can replace the active sketch">import
           <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => {
@@ -734,30 +752,49 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             e.target.value = '';
             if (!f) return;
             void f.text().then((text) => {
+              let raw: { kind?: string; current?: unknown; slots?: unknown };
               try {
-                const raw = JSON.parse(text) as { kind?: string; current?: string; slots?: Record<string, string> };
-                if (raw.kind !== 'patch7a-seq' && raw.kind !== 'seq-patterns') return;
-                const valid: Record<string, string> = {};
-                for (const [n, ser] of Object.entries(raw.slots ?? {})) {
-                  if (parseSong(ser)) valid[n] = ser;
-                }
-                const next = { ...slots, ...valid };
-                setSlots(next);
-                try { localStorage.setItem(`${storageKey}-slots`, JSON.stringify(next)); } catch { /* quota */ }
-                if (typeof raw.current === 'string') {
-                  const currentSong = parseSong(raw.current);
-                  if (currentSong && window.confirm('Load the file\'s current sketch, replacing the active sequencer sketch?')) {
-                    setSongState(normalizeSong(currentSong));
-                    if (currentSong.tempo != null) setTempo(currentSong.tempo);
-                    if (currentSong.swing != null) setSwing(currentSong.swing);
-                    setSelection(new Set());
-                    setActiveLane(0);
+                raw = JSON.parse(text) as typeof raw;
+              } catch {
+                showSlotMsg('Not a Patch7A sequencer file');
+                return;
+              }
+              if (raw.kind !== 'patch7a-seq' && raw.kind !== 'seq-patterns') {
+                showSlotMsg('Not a Patch7A sequencer file');
+                return;
+              }
+              const valid: Record<string, string> = {};
+              let skipped = 0;
+              if (raw.slots != null) {
+                if (typeof raw.slots === 'object' && !Array.isArray(raw.slots)) {
+                  for (const [n, ser] of Object.entries(raw.slots as Record<string, unknown>)) {
+                    if (n !== '__proto__' && typeof ser === 'string' && parseSong(ser)) valid[n] = ser;
+                    else skipped++;
                   }
+                } else {
+                  skipped = 1;
                 }
-              } catch { /* not json — ignore */ }
+              }
+              const imported = Object.keys(valid).length;
+              if (imported) persistSlots({ ...slots, ...valid });
+              if (typeof raw.current === 'string') {
+                const currentSong = parseSong(raw.current);
+                if (currentSong && window.confirm('Load the file\'s current sketch, replacing the active sequencer sketch?')) {
+                  setSongState(normalizeSong(currentSong));
+                  if (currentSong.tempo != null) setTempo(currentSong.tempo);
+                  if (currentSong.swing != null) setSwing(currentSong.swing);
+                  setSelection(new Set());
+                  setActiveLane(0);
+                  setLoadedSlot('');
+                }
+              }
+              const parts = [`Imported ${imported} slot${imported === 1 ? '' : 's'}`];
+              if (skipped) parts.push(`skipped ${skipped} invalid`);
+              showSlotMsg(parts.join(', '));
             });
           }} />
         </label>
+        {slotMsg && <span className="seq-val seq-slotmsg" role="status">{slotMsg}</span>}
         <span className="seq-val dim" title="slots store the whole song — lanes, mutes, solos, channel assignments, tempo and swing">lanes + tempo saved inside slots</span>
       </div>
       {mode === 'edit' && selNote && selEntries.length === 1 && (
