@@ -239,6 +239,14 @@ export function chainStart(chain: SeqChainBlock[]): ChainPos | null {
   return chain.length ? { entry: 0, barsLeft: chain[0]!.repeats } : null;
 }
 
+/** position staged while the transport is stopped or paused; pause keeps the
+ * current section position, stop restages the cue (or the chain start) */
+export function chainStagePosition(chain: SeqChainBlock[], current: ChainPos | null, paused: boolean, cue: number | null): ChainPos | null {
+  if (paused && current) return current;
+  if (cue != null && cue >= 0 && cue < chain.length && chain[cue]) return { entry: cue, barsLeft: chain[cue]!.repeats };
+  return chainStart(chain);
+}
+
 /**
  * Called when a full loop of the current entry has played (a new bar boundary is emitted).
  * Consumes one repeat; when the entry is exhausted it advances — wrapping at the end,

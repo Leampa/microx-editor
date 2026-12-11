@@ -96,7 +96,7 @@ export default function App() {
   const backupLib = useBackupLibrary();
   // host for the step sequencer: raw channel messages only, swallowed while offline
   const seqHost = useMemo(() => ({
-    send: (bytes: Uint8Array) => { try { if (identity) link.send(bytes); } catch { /* offline — playback stays silent */ } },
+    send: (bytes: Uint8Array, at?: number) => { try { if (identity) link.send(bytes, at); } catch { /* offline — playback stays silent */ } },
     now: () => performance.now(),
   }), [identity, link]);
   const { toasts, push: toast, dismiss: dismissToast } = useToasts();

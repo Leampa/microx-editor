@@ -36,6 +36,7 @@ export class SeqMetronome {
    * `accent` marks the bar downbeat (higher + louder), plain beats are softer.
    */
   click(perfAt: number, perfNow: number, accent: boolean): void {
+    if (perfAt < perfNow - 50) return;
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime + Math.max(0, (perfAt - perfNow) / 1000);

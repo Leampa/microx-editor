@@ -49,9 +49,10 @@ export class MidiLink {
     this.output = null;
   }
 
-  send(bytes: Uint8Array): void {
+  send(bytes: Uint8Array, at?: number): void {
     if (!this.output) throw new Error('no output open');
-    this.output.send(bytes);
+    if (at != null && Number.isFinite(at)) this.output.send(bytes, at);
+    else this.output.send(bytes);
   }
 
   onMessage(fn: (data: Uint8Array) => void): () => void {

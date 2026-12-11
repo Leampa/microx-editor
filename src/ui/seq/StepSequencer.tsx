@@ -17,7 +17,7 @@ import { SeqRecorder } from './recorder';
 import { SeqMetronome } from './metronome';
 import { SeqGrid, noteName } from './SeqGrid';
 import {
-  addNote, chainAdvance, chainBlockPattern, chainStart, emptySong, laneAudible, lanePattern, LANE_NAMES, mergeSong,
+  addNote, chainAdvance, chainBlockPattern, chainStagePosition, emptySong, laneAudible, lanePattern, LANE_NAMES, mergeSong,
   normalizeSong, notesAt, parseSong, removeNote, SEQ_MAX_LANES, serializeSong,
   type ChainPos, type SeqChainBlock, type SeqLane, type SeqPattern, type SeqSong,
 } from './types';
@@ -118,6 +118,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   /** pending section jump while playing (fires at the next loop boundary) */
   const cueRef = useRef<number | null>(null);
   const [chainCue, setChainCue] = useState<number | null>(null);
+  const pausedRef = useRef(false);
   const applyChainEntry = (pos: ChainPos | null) => {
     const chain = songRef.current.chain ?? [];
     const block = pos ? chain[pos.entry] : undefined;
@@ -126,7 +127,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   };
   const songMode = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
 
-  const engine = useMemo(() => new SeqEngine(host, { channel }), [host, channel]);
+  const engine = useMemo(() => new SeqEngine(host, { channel, deferClock: true }), [host, channel]);
   const recorder = useMemo(() => new SeqRecorder({
     engine,
     // recording always targets the ACTIVE lane
@@ -137,7 +138,21 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   }), [engine]);
   const metro = useMemo(() => new SeqMetronome(), []);
 
-  useEffect(() => () => { engine.dispose(); metro.dispose(); }, [engine, metro]);
+  useEffect(() => {
+    engine.resumeClock();
+    return () => {
+      engine.dispose();
+      setPlaying(false);
+      setRecording(false);
+      recorder.disarm();
+    };
+  }, [engine, recorder]);
+  useEffect(() => () => { metro.dispose(); }, [metro]);
+  useEffect(() => {
+    const panic = () => engine.stop();
+    window.addEventListener('pagehide', panic);
+    return () => window.removeEventListener('pagehide', panic);
+  }, [engine]);
   useEffect(() => {
     const sm = song.mode === 'song' && (song.chain?.length ?? 0) > 0;
     if (!sm) {
@@ -145,11 +160,9 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       setChainNow(-1);
       engine.setPattern(mergeSong(song));
     } else if (!playing) {
-      // staged chain: the cued section (if any) is where playback will start
-      const chain = song.chain!;
-      const staged = chainCue != null && chainCue < chain.length
-        ? { entry: chainCue, barsLeft: chain[chainCue]!.repeats }
-        : chainStart(chain);
+      // pause keeps the chain position but reapplies its lane pattern so edits show;
+      // stop stages the cued section (if any) as where playback will start
+      const staged = chainStagePosition(song.chain!, chainPosRef.current, pausedRef.current, chainCue);
       chainPosRef.current = staged;
       applyChainEntry(staged);
     }
@@ -303,9 +316,11 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
 
   const togglePlay = () => {
     if (playing) {
+      pausedRef.current = true;
       engine.pause();
       setPlaying(false);
     } else {
+      pausedRef.current = false;
       engine.play();
       setPlaying(true);
     }
@@ -327,8 +342,15 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   };
 
   const stop = () => {
+    pausedRef.current = false;
     engine.stop();
     cueRef.current = null;
+    if (songMode) {
+      // stopping while already paused does not change `playing`, so restage explicitly
+      const staged = chainStagePosition(songRef.current.chain ?? [], chainPosRef.current, false, chainCue);
+      chainPosRef.current = staged;
+      applyChainEntry(staged);
+    }
     setPlaying(false);
     if (recording) {
       recorder.disarm();
