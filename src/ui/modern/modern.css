@@ -418,3 +418,44 @@
   line-height: 1.45;
 }
 .arp-mismatch-banner strong { color: #e8b400; white-space: nowrap; }
+
+/* --- parameter-family clustering + consultable labels ----------------------------- */
+
+/* family caption inside a band: full-width divider row that answers "what group is
+   this knob in" — MFX1 / MFX2 / master EQ / voice / knob assigns … */
+.mf-cluster-head {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  margin: 6px 0 -2px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--dim) 22%, transparent);
+  color: var(--dim);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.mf-cluster-contents:first-child .mf-cluster-head { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* consultable truncated labels: hovering a field expands its ellipsized label into a
+   floating overlay — full text instantly, no waiting for the native tooltip. The row
+   keeps a min-height so the control below never shifts. */
+.mfield { position: relative; }
+.knoblab-row { min-height: 15px; }
+.mfield.trunc:hover .knoblab-text,
+.mfield.trunc:hover .mx-knob-label {
+  position: absolute;
+  top: -3px;
+  z-index: 30;
+  overflow: visible;
+  white-space: nowrap;
+  max-width: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel2, var(--mx-panel));
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.45);
+  color: var(--mx-text);
+  pointer-events: none;
+}
+.mfield.trunc:hover .knoblab-text,
+.mfield.trunc:hover .mx-knob-label { left: 50%; transform: translateX(-50%); }

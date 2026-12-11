@@ -765,3 +765,30 @@ Addendum — demo mode (uncommitted, on top of fe8da83):
 - Verified: build passes; seq tests pass; browser walkthrough — edit/undo/dirty cycle works
   offline, librarian/combi/sequencer render, exit demo returns to first-run. Desktop headless
   screenshots at 1400px confirm hero CTA layout and populated demo workspace.
+
+Addendum — UI/UX clarity pass (uncommitted, on top of 639a09c):
+- Audition synth + demo seed groove SHELVED in git stash@{0} ("browser audition synth +
+  demo seed groove — shelved 2026-01") — user not convinced; restore with `git stash pop`
+  or `git stash show -p stash@{0}` if revisited.
+- Master volume: removed the decorative tick ring (.mvol-ticks) — it spatially collided
+  with the knob's own value arc, which already reads as a dial.
+- Parameter-family clustering in SpecModule: CLUSTER_RULES in fields.tsx group fields
+  into visual families (MFX1/MFX2/fx chain/master EQ/performance in effects; voice/SW1/
+  SW2/knob assigns/scale·misc in program COMMON) with caption rows + divider lines.
+  Stable grouping by first occurrence — the spec byte order interleaves families, so
+  consecutive-run grouping fragments. Rules are case-INSENSITIVE: spec field names are
+  title case ('Master EQ Low Gain'), not uppercase — an uppercase-only first pass
+  silently missed half the families. Captions render only when a band has 2+ families,
+  so well-ordered sections (oscillators) stay untouched.
+- Consultable truncated labels: hovering any field expands its ellipsized label into a
+  floating overlay with the full text instantly (native title tooltips remain as the
+  byte/para reference). Label rows keep min-height so nothing shifts.
+- Demo programs now carry a musical effects baseline (MFX1 St. Chorus + MFX2 Reverb Dry
+  Plate, both on — bytes 56/57/76/77 per FX_SLOTS) so the Effects module renders its
+  type-dependent parameter blocks in demo mode.
+
+Refinement: hover-expansion is now opt-in per field — mouseenter measures
+scrollWidth vs clientWidth and only truly ellipsized knob labels get the .trunc
+class the expansion CSS requires. Slider rows never expand (wide enough by design).
+React enter/leave is delegated through mouseover — raw mouseenter dispatch does not
+trigger handlers in tests; dispatch mouseover instead.

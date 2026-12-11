@@ -75,6 +75,12 @@ function initProgram(ed: PatchEditor): void {
 function makeProgram(index: number, name: string, category: number, tweaks: Tweaks): Patch {
   const ed = new PatchEditor(newPatch('program', index));
   initProgram(ed);
+  // musical effects baseline: chorus + plate reverb active so the Effects module and its
+  // type-dependent parameter blocks render the way a real patched program does
+  ed.data[56] = 16; // MFX1 type: 16 = St. Chorus
+  ed.data[57] = 1;  // MFX1 on
+  ed.data[76] = 55; // MFX2 type: 55 = Reverb Dry Plate
+  ed.data[77] = 1;  // MFX2 on
   ed.setName(name);
   try {
     ed.setField(pf('COMMON PARAMETERS', 'CATEGORY'), category);
