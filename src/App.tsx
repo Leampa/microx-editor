@@ -47,6 +47,8 @@ export default function App() {
   const monitorUnsubRef = useRef<(() => void) | null>(null);
   const refreshRef = useRef<((pc?: number) => void) | null>(null);
   const backingUpRef = useRef(false);
+  const backupAbortRef = useRef<AbortController | null>(null);
+  const backupLockLogRef = useRef(false);
   const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dQueueRef = useRef(new Map<string, { pattern: number; update: ArpParamUpdate }>());
   const arp6dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -209,6 +211,13 @@ export default function App() {
           pendingPcRef.current = data[1]!;
           if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
           pcTimerRef.current = setTimeout(() => {
+            if (backingUpRef.current) {
+              if (!backupLockLogRef.current) {
+                backupLockLogRef.current = true;
+                say('panel program-change refresh deferred — backup in progress', 'info');
+              }
+              return;
+            }
             say('program changed from the panel — re-reading the edit buffer', 'info');
             refreshRef.current?.(pendingPcRef.current ?? undefined);
           }, 700);
@@ -421,6 +430,13 @@ export default function App() {
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
   const refreshEditor = async (reselectPc?: number) => {
     if (!identity) return;
+    if (backingUpRef.current) {
+      if (!backupLockLogRef.current) {
+        backupLockLogRef.current = true;
+        say('editor refresh deferred — backup in progress', 'info');
+      }
+      return;
+    }
     setBusy(true);
     try {
       const ch = identity.channel;
@@ -732,12 +748,16 @@ export default function App() {
   };
 
   const backupAll = async () => {
-    if (!identity) return;
+    if (!identity || backingUpRef.current) return;
     if (!openPorts()) return;
+    backingUpRef.current = true;
+    backupLockLogRef.current = false;
+    const controller = new AbortController();
+    backupAbortRef.current = controller;
     setBackingUp(true);
     setBackup(null);
     setSteps([]);
-    say('starting full backup (bulk requests — hardware-validated path)', 'tx');
+    say(`starting full ${identity.model} backup (bulk requests — hardware-validated path)`, 'tx');
     try {
       const result = await runBackup(link, identity.channel, (p) => {
         setSteps((s) => {
@@ -746,16 +766,28 @@ export default function App() {
           return next;
         });
         if (p.state === 'done') say(`${p.step}: ${p.objects} objects, ${p.bytes} bytes`, 'ok');
+        if (p.state === 'partial') say(`${p.step}: PARTIAL — ${p.error}`, 'err');
         if (p.state === 'failed') say(`${p.step}: FAILED — ${p.error}`, 'err');
-      });
+      }, { device: identity.model, signal: controller.signal });
       setBackup(result);
-      say(`backup complete: ${result.syx.length} bytes`, 'ok');
+      if (result.complete) {
+        say(`backup complete: ${result.syx.length} bytes`, 'ok');
+        toast('Backup complete', 'ok');
+      } else {
+        say(`backup INCOMPLETE: ${result.problems.join('; ')}`, 'err');
+        toast('Backup incomplete — partial download available', 'warn');
+      }
     } catch (e) {
-      say(`backup failed: ${(e as Error).message}`, 'err');
+      if ((e as Error).message === 'cancelled') say('backup cancelled', 'info');
+      else say(`backup failed: ${(e as Error).message}`, 'err');
     } finally {
+      backupAbortRef.current = null;
+      backingUpRef.current = false;
       setBackingUp(false);
     }
   };
+
+  const cancelBackup = () => backupAbortRef.current?.abort();
 
   const downloadBackup = () => {
     if (!backup) return;
@@ -773,6 +805,10 @@ export default function App() {
   const connect = async () => {
     if (!midiSupported) {
       toast('This browser has no Web MIDI — use Chrome or Edge on desktop to connect a synth', 'warn');
+      return;
+    }
+    if (backingUpRef.current) {
+      toast('Backup in progress — wait or cancel it before reconnecting', 'info');
       return;
     }
     if (connectingRef.current) return;
@@ -1095,6 +1131,7 @@ export default function App() {
           library={backupLib.library}
           libraryLoading={backupLib.loading}
           libraryError={backupLib.error}
+          libraryWarning={backupLib.warning}
           onLoadLibrary={(file) => void backupLib.loadFile(file)}
           onOpenInEditor={guardedOpenInEditor}
           onSendToSynth={guardedSendToSynth}
@@ -1141,12 +1178,14 @@ export default function App() {
           <h3>Backup</h3>
           {steps.map((s, i) => s && (
             <div key={i} className={`line ${s.state === 'done' ? 'ok' : s.state === 'failed' ? 'err' : 'info'}`}>
-              {s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : '…'} {s.step}
+              {s.state === 'done' ? '✓' : s.state === 'partial' ? '⚠' : s.state === 'failed' ? '✗' : '…'} {s.step}
               {s.state === 'done' && <span className="dim"> — {s.objects} objects, {s.bytes} bytes</span>}
+              {s.state === 'partial' && <span> — {s.error}</span>}
               {s.state === 'failed' && <span> — {s.error}</span>}
             </div>
           ))}
-          {backup && <button type="button" onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
+          {backingUp && <button type="button" onClick={cancelBackup}>Cancel backup</button>}
+          {backup && <button type="button" onClick={downloadBackup}>{backup.complete ? 'Download .syx' : 'Download partial .syx'} ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
         </section>
       )}
 
@@ -1178,7 +1217,7 @@ export default function App() {
           outId,
           onInId: setInId,
           onOutId: setOutId,
-          busy,
+          busy: busy || backingUp,
           onConnect: () => { if (discardOk()) void connect(); },
           onIdentify: () => void identify(),
           onModeState: () => void probeModeState(),
@@ -1195,11 +1234,13 @@ export default function App() {
           steps,
           backup,
           onBackup: () => void backupAll(),
+          onCancel: cancelBackup,
           onDownload: downloadBackup,
           libSource: backupLib.source,
           libCount: backupLib.library?.patches.length ?? 0,
           libLoading: backupLib.loading,
           libError: backupLib.error,
+          libWarning: backupLib.warning,
           onLoadFile: (file) => void backupLib.loadFile(file),
           onBeforeWorkspaceExport: () => {
             const ed = editorRef.current;
