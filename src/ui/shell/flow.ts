@@ -1,0 +1,41 @@
+/** Pure first-run/demo/session flow decisions, kept separate for offline tests. */
+
+export function hasDemoDeepLink(search: string, hash: string): boolean {
+  return new URLSearchParams(search).has('demo') || hash === '#demo';
+}
+
+export function shouldAutoConnect(input: {
+  autoConnect: boolean;
+  permission: PermissionState | 'unsupported' | null;
+  search: string;
+  hash: string;
+}): boolean {
+  return input.autoConnect && input.permission === 'granted' && !hasDemoDeepLink(input.search, input.hash);
+}
+
+export function canEnterDemo(input: { demoActive: boolean; connected: boolean; connecting: boolean }): boolean {
+  return !input.demoActive && !input.connected && !input.connecting;
+}
+
+export function sessionRestoreVisible(input: { dirty: boolean; dismissed: boolean; restored: boolean; editorOpen?: boolean }): boolean {
+  return input.dirty && !input.dismissed && !input.restored;
+}
+
+export function autosaveAllowed(input: { demoActive: boolean; patchKind: string }): boolean {
+  return !input.demoActive && input.patchKind === 'program';
+}
+
+/** Dedupe error toasts: same text inside 4 s, and never more than one error toast per second. */
+export function createToastDeduper(now: () => number): (text: string) => boolean {
+  const byText = new Map<string, number>();
+  let lastAny = -Infinity;
+  return (text: string) => {
+    const t = now();
+    const lastSame = byText.get(text);
+    if (lastSame != null && t - lastSame < 4000) return false;
+    if (t - lastAny < 1000) return false;
+    byText.set(text, t);
+    lastAny = t;
+    return true;
+  };
+}

@@ -180,6 +180,20 @@
   white-space: nowrap;
 }
 .demo-banner-exit:hover { border-color: var(--mx-accent); color: var(--mx-accent); }
+
+/* live-sync warning reuses the slim demo-banner geometry with danger/warn tinting */
+.live-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 16px;
+  margin: 10px 0 0;
+  border: 1px solid color-mix(in srgb, var(--mx-warn, #c98b2d) 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mx-warn, #c98b2d) 9%, var(--mx-panel));
+  font-size: 12px;
+}
 @keyframes hdr-pulse {
   0%, 100% { opacity: 1; box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent-2) 70%, transparent); }
   50% { opacity: 0.35; box-shadow: none; }
@@ -423,6 +437,11 @@
   background: var(--mx-ok);
   box-shadow: 0 0 6px color-mix(in srgb, var(--mx-ok) 75%, transparent);
 }
+.conn-led-warn {
+  background: var(--mx-warn, #c98b2d);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--mx-warn, #c98b2d) 75%, transparent);
+}
+.conn-ready-warn { color: var(--mx-warn, #c98b2d); }
 .conn-dismiss {
   border: none;
   background: none;

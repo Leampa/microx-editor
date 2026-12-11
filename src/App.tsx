@@ -28,6 +28,7 @@ import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, session
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { downloadBlob } from './ui/download';
 import { buildDemoLibrary } from './ui/demo/demoData';
+import { autosaveAllowed, canEnterDemo, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
 import './ui/shell/shell.css';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,8 +55,10 @@ export default function App() {
   const arp6dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dLastLogRef = useRef(0);
   const connectingRef = useRef(false);
+  const demoEntryGuardRef = useRef(false);
   const enableErrorRef = useRef('');
   const editorRef = useRef<PatchEditor | null>(null);
+  const errorToastDedupeRef = useRef(createToastDeduper(() => Date.now()));
   const link = linkRef.current;
   const midiSupported = MidiLink.supported();
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -95,8 +98,9 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
   const [sessionSnapshot, setSessionSnapshot] = useState(() => loadSessionSnapshot());
   const [sessionBannerDismissed, setSessionBannerDismissed] = useState(false);
-  const [demoActive, setDemoActive] = useState(false);
+  const [sessionRestored, setSessionRestored] = useState(false);
   const backupLib = useBackupLibrary();
+  const demoActive = backupLib.source === 'demo';
   // host for the step sequencer: raw channel messages only, swallowed while offline
   const seqHost = useMemo(() => ({
     send: (bytes: Uint8Array, at?: number) => { try { if (identity) link.send(bytes, at); } catch { /* offline — playback stays silent */ } },
@@ -105,8 +109,12 @@ export default function App() {
   const { toasts, push: toast, dismiss: dismissToast } = useToasts();
   const [, forceRender] = useReducer((x: number) => x + 1, 0);
 
-  const say = (text: string, kind: LogEntry['kind'] = 'info') =>
+  const say = (text: string, kind: LogEntry['kind'] = 'info') => {
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
+    if (kind === 'err' && errorToastDedupeRef.current(text)) {
+      toast(text.length > 140 ? `${text.slice(0, 137)}…` : text, 'err');
+    }
+  };
 
   const enable = async (): Promise<{ inId: string; outId: string; ins: MidiPortInfo[]; outs: MidiPortInfo[] } | null> => {
     try {
@@ -218,6 +226,7 @@ export default function App() {
               }
               return;
             }
+            if (editorRef.current?.dirty) toast('Program changed on the synth — your unsaved local edits were replaced', 'warn');
             say('program changed from the panel — re-reading the edit buffer', 'info');
             refreshRef.current?.(pendingPcRef.current ?? undefined);
           }, 700);
@@ -811,6 +820,7 @@ export default function App() {
       toast('Backup in progress — wait or cancel it before reconnecting', 'info');
       return;
     }
+    if (!demoActive && !discardOk()) return;
     if (connectingRef.current) return;
     connectingRef.current = true;
     setConnectRunning(true);
@@ -862,6 +872,7 @@ export default function App() {
         return;
       }
       setStep('identify', { state: 'done', detail: `${id.model} · ch ${id.channel + 1}` });
+      if (backupLib.source === 'demo') leaveDemo(true);
       toast(`Connected to ${id.model}`, 'ok');
 
       // 4 — device mode (non-PROG is a warning, not a blocker: the current-program
@@ -909,7 +920,8 @@ export default function App() {
     (async () => {
       try {
         const perm = await navigator.permissions?.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor);
-        if (!cancelled && perm?.state === 'granted') void connect();
+        const permission = perm?.state ?? 'unsupported';
+        if (!cancelled && shouldAutoConnect({ autoConnect: true, permission, search: window.location.search, hash: window.location.hash })) void connect();
       } catch {
         /* permissions API unsupported for MIDI — the manual Connect button stays */
       }
@@ -921,8 +933,7 @@ export default function App() {
   // demo deep-link: patch7a.com/?demo=1 (or #demo) drops the visitor straight into the
   // guided offline demo — the shareable URL for outreach posts and the user manual
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    if (q.has('demo') || window.location.hash === '#demo') enterDemo();
+    if (hasDemoDeepLink(window.location.search, window.location.hash)) enterDemo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -930,21 +941,43 @@ export default function App() {
   // clean baseline whenever a program editor opens so a confirmed replace truly
   // replaces the recoverable session. RAM-only; localStorage never touches MIDI.
   useEffect(() => {
-    if (!editor || editor.patch.kind !== 'program') return;
+    if (!editor || !autosaveAllowed({ demoActive, patchKind: editor.patch.kind })) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const write = () => {
       saveSessionSnapshot({ name: patchName(editor.patch), dirty: editor.dirty, data: editor.data });
     };
+    const flush = () => {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      write();
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
     write();
     const unsubscribe = editor.subscribe(() => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(write, 1000);
     });
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (timer) clearTimeout(timer);
       unsubscribe();
     };
-  }, [editor]);
+  }, [editor, demoActive]);
+
+  // browser/tab close is the only destructive path a prompt can still protect
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!editorRef.current?.dirty || demoActive || !getPrefs().confirmDiscard) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  });
 
   // re-render on editor changes and track the last modified parameter for the header
   useEffect(() => {
@@ -986,7 +1019,7 @@ export default function App() {
   const guardedOpenEditor = () => { if (discardOk()) openEditor(); };
 
   const restoreSession = () => {
-    if (!sessionSnapshot) return;
+    if (!sessionSnapshot || !discardOk()) return;
     const data = sessionSnapshotBytes(sessionSnapshot);
     if (!data || data.length !== SPEC.tables.program.size) {
       toast('Saved session is corrupt or is not a program-sized edit buffer', 'err');
@@ -995,6 +1028,7 @@ export default function App() {
     const p: Patch = { kind: 'program', index: null, data };
     // Deliberately offline: pass null identity so restoring never probes the mode
     // or transmits anything. The explicit ⇪ synth RAM action is the only TX path.
+    setSessionRestored(true);
     void openPatchInEditor(p, null);
     toast('Session restored locally — push to synth RAM only when ready', 'ok');
   };
@@ -1008,8 +1042,28 @@ export default function App() {
   /* demo mode — generated example content, no hardware involved          */
   /* ------------------------------------------------------------------ */
 
+  const leaveDemo = (clearLibrary: boolean) => {
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = null;
+    setEditor(null);
+    setLiveSync(false);
+    activeCombiRef.current = null;
+    setActiveCombi(null);
+    if (clearLibrary && backupLib.source === 'demo') backupLib.clearLibrary();
+    demoEntryGuardRef.current = false;
+  };
+
   const enterDemo = () => {
-    if (demoActive) return;
+    if (demoActive || demoEntryGuardRef.current) return;
+    if (!canEnterDemo({ demoActive, connected: !!identity, connecting: connectingRef.current })) {
+      toast('Finish or cancel the synth connection before entering the demo', 'info');
+      return;
+    }
+    if (!discardOk()) return;
+    demoEntryGuardRef.current = true;
+    setConnectError(null);
+    setConnectSteps(freshConnectSteps());
+    setConnectReady(false);
     const demo = buildDemoLibrary();
     backupLib.injectLibrary(demo, 'demo');
     // open the featured program offline: null identity means no mode probe,
@@ -1019,7 +1073,6 @@ export default function App() {
     // visible offline; edits stay local because combiLive requires a real identity
     activeCombiRef.current = demo.featuredCombination;
     setActiveCombi(demo.featuredCombination);
-    setDemoActive(true);
     // the hero collapses when the demo starts — pin the viewport to the top so the
     // banner and the freshly populated workspace are the first thing in view
     window.scrollTo(0, 0);
@@ -1029,14 +1082,16 @@ export default function App() {
 
   const exitDemo = () => {
     if (!discardOk()) return;
-    backupLib.clearLibrary();
-    syncUnsubRef.current?.();
-    syncUnsubRef.current = null;
-    setEditor(null);
-    activeCombiRef.current = null;
-    setActiveCombi(null);
-    setDemoActive(false);
+    leaveDemo(true);
     say('demo mode off — connect a synth or load a .syx backup to keep working', 'info');
+  };
+
+  const loadLibraryFile = (file: File) => {
+    if (demoActive) {
+      if (!discardOk()) return;
+      leaveDemo(true);
+    }
+    void backupLib.loadFile(file);
   };
 
   useEffect(() => () => link.close(), [link]);
@@ -1104,14 +1159,25 @@ export default function App() {
         steps={connectSteps}
         running={connectRunning}
         error={connectError}
-        ready={connectReady && !connectError}
+        ready={connectReady && !connectError && !!identity}
+        live={liveSync}
         onConnect={() => void connect()}
         onManualPorts={() => openSettings('device')}
-        onLoadLibrary={(file) => void backupLib.loadFile(file)}
+        onLoadLibrary={loadLibraryFile}
         onExploreDemo={enterDemo}
         demoActive={demoActive}
         midiSupported={midiSupported}
       />
+
+      {identity && editor && !liveSync && (
+        <section className="live-warning" aria-label="Live edit inactive">
+          <span className="demo-banner-badge">local</span>
+          <span className="demo-banner-text">
+            Live edit is off: {modeState && modeFromState(modeState) !== Mode.ProgPlay && modeFromState(modeState) !== Mode.ProgEdit ? `synth is in ${deviceMode}` : 'PROG EDIT is not confirmed'}. On the panel press PROGRAM [A], then hold MENU/OK and press PAGE+ once, then use ↻ refresh.
+          </span>
+          <button type="button" className="demo-banner-exit" onClick={guardedRefresh}>Retry live edit</button>
+        </section>
+      )}
 
       {demoActive && !identity && (
         <section className="demo-banner" aria-label="Demo mode" data-testid="demo-banner">
@@ -1132,7 +1198,8 @@ export default function App() {
           libraryLoading={backupLib.loading}
           libraryError={backupLib.error}
           libraryWarning={backupLib.warning}
-          onLoadLibrary={(file) => void backupLib.loadFile(file)}
+          demoMode={demoActive}
+          onLoadLibrary={loadLibraryFile}
           onOpenInEditor={guardedOpenInEditor}
           onSendToSynth={guardedSendToSynth}
           connected={!!identity}
@@ -1158,7 +1225,7 @@ export default function App() {
           seqHost={seqHost}
           seqChannel={identity?.channel ?? 0}
           noteOffEvents={noteOffEvents}
-          sessionRestore={!editor && !sessionBannerDismissed && sessionSnapshot?.dirty ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
+          sessionRestore={sessionSnapshot?.dirty && sessionRestoreVisible({ dirty: sessionSnapshot.dirty, dismissed: sessionBannerDismissed, restored: sessionRestored, editorOpen: !!editor }) ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
           onRestoreSession={restoreSession}
           onDiscardSession={discardSession}
           onDismissSessionRestore={() => setSessionBannerDismissed(true)}
@@ -1170,7 +1237,20 @@ export default function App() {
           )}>
             <ClassicMode editor={editor} onRefresh={refreshEditor} />
           </ErrorBoundary>
-        ) : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
+        ) : (
+          <section className="sys-modulecard bottomcard">
+            <h3>Classic LCD</h3>
+            <p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p>
+            <div className="conn-error-actions">
+              {identity
+                ? <button type="button" onClick={guardedRefresh}>Read current program</button>
+                : <>
+                    <button type="button" onClick={enterDemo}>Explore the demo</button>
+                    <button type="button" onClick={() => void connect()}>Connect</button>
+                  </>}
+            </div>
+          </section>
+        )
       )}
 
       {steps.length > 0 && (
@@ -1241,7 +1321,7 @@ export default function App() {
           libLoading: backupLib.loading,
           libError: backupLib.error,
           libWarning: backupLib.warning,
-          onLoadFile: (file) => void backupLib.loadFile(file),
+          onLoadFile: (file) => void loadLibraryFile(file),
           onBeforeWorkspaceExport: () => {
             const ed = editorRef.current;
             if (ed?.patch.kind === 'program') {
