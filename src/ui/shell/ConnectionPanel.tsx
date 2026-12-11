@@ -60,6 +60,10 @@ export interface ConnectionPanelProps {
   onManualPorts: () => void;
   /** load a .syx backup into the offline librarian */
   onLoadLibrary?: (file: File) => void;
+  /** enter demo mode — generated example patches, no hardware needed */
+  onExploreDemo?: () => void;
+  /** hides the demo CTA once the visitor is already inside the demo */
+  demoActive?: boolean;
 }
 
 function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): ReactNode {
@@ -73,10 +77,14 @@ function StepRow({ id, info }: { id: ConnectStepId; info: ConnectStepInfo }): Re
   );
 }
 
-export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary }: ConnectionPanelProps): ReactNode {
+export function ConnectionPanel({ steps, running, error, ready, onConnect, onManualPorts, onLoadLibrary, onExploreDemo, demoActive }: ConnectionPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState(false);
   const libraryFileRef = useRef<HTMLInputElement>(null);
   const started = CONNECT_STEP_ORDER.some((s) => steps[s].state !== 'pending');
+
+  // in demo mode with no connection attempt underway the panel has nothing to say —
+  // the demo banner carries the connect action instead; render nothing rather than an empty shell
+  if (demoActive && !started && !running && !error) return null;
 
   // once ready the panel collapses to a single dismissible line — or nothing
   if (ready && !error && !running) {
@@ -91,7 +99,7 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
 
   return (
     <section className="conn-panel" aria-label="Connect your microX or X50">
-      {!started && !running && (
+      {!started && !running && !demoActive && (
         <div className="conn-hero">
           <div className="conn-hero-copy">
             <div className="conn-kicker">unofficial browser editor · SysEx family 0x7A</div>
@@ -113,6 +121,11 @@ export function ConnectionPanel({ steps, running, error, ready, onConnect, onMan
             <button type="button" className="conn-bigbtn" onClick={onConnect}>
               Connect microX / X50
             </button>
+            {onExploreDemo && !demoActive && (
+              <button type="button" className="conn-secondary conn-demo" onClick={onExploreDemo}>
+                Explore the demo — no synth needed
+              </button>
+            )}
             {onLoadLibrary && (
               <>
                 <button type="button" className="conn-secondary" onClick={() => libraryFileRef.current?.click()}>

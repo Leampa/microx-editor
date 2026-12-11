@@ -120,6 +120,53 @@
   background: var(--mx-danger);
   box-shadow: 0 0 7px color-mix(in srgb, var(--mx-danger) 75%, transparent);
 }
+.hdr-led-demo {
+  background: var(--mx-accent);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--mx-accent) 75%, transparent);
+}
+
+/* demo mode banner — slim contextual strip under the connection panel */
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 16px;
+  margin: 10px 0 0;
+  border: 1px solid color-mix(in srgb, var(--mx-accent) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mx-accent) 9%, var(--mx-panel));
+  font-size: 12px;
+}
+.demo-banner-badge {
+  font-family: var(--mx-font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mx-accent);
+  border: 1px solid color-mix(in srgb, var(--mx-accent) 60%, transparent);
+  border-radius: 4px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.demo-banner-text {
+  flex: 1 1 320px;
+  color: var(--mx-text);
+  min-width: 200px;
+}
+.demo-banner-text .dim { color: var(--mx-dim); }
+.demo-banner-exit {
+  background: transparent;
+  border: 1px solid var(--mx-dim);
+  color: var(--mx-text);
+  border-radius: 5px;
+  padding: 4px 12px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.demo-banner-exit:hover { border-color: var(--mx-accent); color: var(--mx-accent); }
 @keyframes hdr-pulse {
   0%, 100% { opacity: 1; box-shadow: 0 0 6px color-mix(in srgb, var(--mx-accent-2) 70%, transparent); }
   50% { opacity: 0.35; box-shadow: none; }
@@ -476,6 +523,14 @@
 .conn-secondary:hover {
   border-color: var(--mx-accent);
   color: var(--mx-accent);
+}
+.conn-demo {
+  border-color: color-mix(in srgb, var(--mx-accent) 45%, transparent);
+  color: var(--mx-accent);
+  background: color-mix(in srgb, var(--mx-accent) 8%, transparent);
+}
+.conn-demo:hover {
+  background: color-mix(in srgb, var(--mx-accent) 14%, transparent);
 }
 .conn-howto {
   margin: 2px 0 0;

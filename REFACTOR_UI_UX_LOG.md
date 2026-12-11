@@ -743,3 +743,25 @@ Addendum — sequencer files, developer links and attribution audit (still uncom
   `src/core/NOTICE.md`.
 - Re-verified after these edits: `npm run build` passes; `npx tsx tools/test-seq.ts` passes, including
   the new tempo/swing serialization round-trip check.
+
+Addendum — demo mode (uncommitted, on top of fe8da83):
+- "Explore the demo" is a first-class offline journey: generated example content, no hardware
+  needed, zero MIDI traffic. `src/ui/demo/demoData.ts` builds the library programmatically
+  from the spec tables — 10 programs across banks A/B/E (bank E shows the microX-only fifth
+  bank), 2 combinations, 3 arp patterns, 1 drum kit shell, 1 multi shell. NOT Korg factory
+  data: plausible synth-101 values, DEMO-prefixed names, validated in-range against the spec.
+- `useBackupLibrary` gained `injectLibrary`/`clearLibrary` and a 'demo' source; a userProvided
+  ref fixes a real race where the dev auto-capture fetch (or any late file load) could
+  overwrite a deliberate library choice.
+- App wiring: enterDemo injects the library, opens the featured program offline
+  (`openPatchInEditor(p, null)` — no probes, no live sync) and populates the combination
+  module with the demo combi. The hero collapses while demo is active; a slim banner carries
+  context + connect synth (discard-guarded) + exit actions. Header status gains 'demo'.
+- Deep-link: `?demo=1` or `#demo` auto-enters demo on load — the shareable URL for outreach.
+- Exit demo: clears library + editor + combi (dirty-guarded), hero returns.
+- Pre-existing app-wide bug fixed in passing: `index.css` filled buttons with solid accent on
+  hover while `system.css` (loaded later) set accent text — accent-on-accent made every plain
+  button unreadable on hover. system.css hover now restates the gradient background.
+- Verified: build passes; seq tests pass; browser walkthrough — edit/undo/dirty cycle works
+  offline, librarian/combi/sequencer render, exit demo returns to first-run. Desktop headless
+  screenshots at 1400px confirm hero CTA layout and populated demo workspace.
