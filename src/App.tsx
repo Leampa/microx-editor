@@ -25,6 +25,7 @@ import { SettingsModal, type SettingsSection } from './ui/shell/SettingsModal';
 import { useToasts, ToastStack } from './ui/shell/Toasts';
 import { getPrefs } from './ui/shell/prefs';
 import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
+import { buildDemoLibrary } from './ui/demo/demoData';
 import './ui/shell/shell.css';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -91,6 +92,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
   const [sessionSnapshot, setSessionSnapshot] = useState(() => loadSessionSnapshot());
   const [sessionBannerDismissed, setSessionBannerDismissed] = useState(false);
+  const [demoActive, setDemoActive] = useState(false);
   const backupLib = useBackupLibrary();
   // host for the step sequencer: raw channel messages only, swallowed while offline
   const seqHost = useMemo(() => ({
@@ -881,6 +883,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // demo deep-link: patch7a.com/?demo=1 (or #demo) drops the visitor straight into the
+  // guided offline demo — the shareable URL for outreach posts and the user manual
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.has('demo') || window.location.hash === '#demo') enterDemo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Browser-session autosave: debounce edit notifications, and also snapshot the
   // clean baseline whenever a program editor opens so a confirmed replace truly
   // replaces the recoverable session. RAM-only; localStorage never touches MIDI.
@@ -959,6 +969,41 @@ export default function App() {
     toast('Browser session autosave discarded', 'info');
   };
 
+  /* ------------------------------------------------------------------ */
+  /* demo mode — generated example content, no hardware involved          */
+  /* ------------------------------------------------------------------ */
+
+  const enterDemo = () => {
+    if (demoActive) return;
+    const demo = buildDemoLibrary();
+    backupLib.injectLibrary(demo, 'demo');
+    // open the featured program offline: null identity means no mode probe,
+    // no live sync and zero MIDI traffic — the editor is fully local.
+    void openPatchInEditor(demo.featuredProgram, null);
+    // populate the combination module with the demo combi so the timbre table is
+    // visible offline; edits stay local because combiLive requires a real identity
+    activeCombiRef.current = demo.featuredCombination;
+    setActiveCombi(demo.featuredCombination);
+    setDemoActive(true);
+    // the hero collapses when the demo starts — pin the viewport to the top so the
+    // banner and the freshly populated workspace are the first thing in view
+    window.scrollTo(0, 0);
+    say('demo mode — generated example patches loaded; nothing is transmitted', 'info');
+    toast('Demo mode: exploring generated patches — no hardware needed', 'ok');
+  };
+
+  const exitDemo = () => {
+    if (!discardOk()) return;
+    backupLib.clearLibrary();
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = null;
+    setEditor(null);
+    activeCombiRef.current = null;
+    setActiveCombi(null);
+    setDemoActive(false);
+    say('demo mode off — connect a synth or load a .syx backup to keep working', 'info');
+  };
+
   useEffect(() => () => link.close(), [link]);
   useEffect(() => { refreshRef.current = (pc?: number) => { void refreshEditor(pc); }; });
   useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
@@ -1014,7 +1059,9 @@ export default function App() {
         ? 'live'
         : identity
           ? 'connected'
-          : 'offline';
+          : demoActive
+            ? 'demo'
+            : 'offline';
   const openSettings = (section?: SettingsSection) => {
     setSettingsSection(section);
     setSettingsOpen(true);
@@ -1042,7 +1089,21 @@ export default function App() {
         onConnect={() => void connect()}
         onManualPorts={() => openSettings('device')}
         onLoadLibrary={(file) => void backupLib.loadFile(file)}
+        onExploreDemo={enterDemo}
+        demoActive={demoActive}
       />
+
+      {demoActive && !identity && (
+        <section className="demo-banner" aria-label="Demo mode" data-testid="demo-banner">
+          <span className="demo-banner-badge">demo</span>
+          <span className="demo-banner-text">
+            Exploring generated example patches — no hardware connected, nothing is transmitted.
+            {' '}<span className="dim">Every module below is fully editable, and the step sequencer works offline.</span>
+          </span>
+          <button type="button" className="demo-banner-exit" onClick={() => { if (discardOk()) void connect(); }}>connect synth</button>
+          <button type="button" className="demo-banner-exit" onClick={exitDemo}>exit demo</button>
+        </section>
+      )}
 
       {viewMode === 'modern' ? (
         <ModernWorkspace

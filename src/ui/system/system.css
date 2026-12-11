@@ -36,7 +36,15 @@ button, .sys-button {
   border: 1px solid var(--edge); border-radius: 7px; background: linear-gradient(var(--panel2), var(--button));
   color: var(--button-text); padding: 6px 10px; cursor: pointer; box-shadow: inset 0 1px rgba(255,255,255,.08);
 }
-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+/* the hover must restate the background: legacy index.css (loaded earlier) fills buttons
+   with solid accent on hover, and at equal specificity its background would survive here —
+   accent-on-accent made every plain button unreadable. Gradient + accent ink is the
+   design-system hover. */
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: linear-gradient(var(--panel2), var(--button));
+}
 button:disabled { opacity: .42; cursor: default; }
 input, select {
   color: var(--text); background: var(--panel2); border: 1px solid var(--edge); border-radius: 6px; padding: 5px 7px;
