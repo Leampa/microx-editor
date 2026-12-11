@@ -107,7 +107,7 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
         <input
           ref={libraryFileRef}
           type="file"
-          accept=".syx,.mid,.midi,.sysex"
+          accept=".syx,.sysex"
           className="mx-sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];
