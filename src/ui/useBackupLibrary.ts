@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { libraryFromSyx, type Library } from '../core/library';
 
-export type BackupSource = 'none' | 'local-capture' | 'file';
+export type BackupSource = 'none' | 'local-capture' | 'file' | 'demo';
 
 /**
  * Shared backup-library loader. In the owner's dev setup the validated capture is served
@@ -13,6 +13,9 @@ export function useBackupLibrary() {
   const [source, setSource] = useState<BackupSource>('none');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  /** set once the user picks a file or demo mode injects a library — a late-resolving
+      dev auto-capture fetch must never overwrite a deliberate user choice */
+  const userProvidedRef = useRef(false);
 
   const parse = useCallback((bytes: Uint8Array, src: BackupSource) => {
     const lib = libraryFromSyx(bytes);
@@ -24,6 +27,7 @@ export function useBackupLibrary() {
   }, []);
 
   const loadFile = useCallback(async (file: File) => {
+    userProvidedRef.current = true;
     try {
       setLoading(true);
       await parse(new Uint8Array(await file.arrayBuffer()), 'file');
@@ -34,6 +38,23 @@ export function useBackupLibrary() {
     }
   }, [parse]);
 
+  /** Inject an externally built library (demo mode) — no parsing needed, it is already typed. */
+  const injectLibrary = useCallback((lib: Library, src: BackupSource) => {
+    userProvidedRef.current = true;
+    setLibrary(lib);
+    setSource(src);
+    setError('');
+    setLoading(false);
+  }, []);
+
+  /** Drop whatever is loaded — demo exit path. */
+  const clearLibrary = useCallback(() => {
+    setLibrary(null);
+    setSource('none');
+    setError('');
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
     let cancel = false;
     (async () => {
@@ -41,7 +62,7 @@ export function useBackupLibrary() {
         const r = await fetch('/captures/microx-backup-web.syx');
         if (!r.ok) throw new Error(String(r.status));
         const bytes = new Uint8Array(await r.arrayBuffer());
-        if (!cancel) parse(bytes, 'local-capture');
+        if (!cancel && !userProvidedRef.current) parse(bytes, 'local-capture');
       } catch {
         if (!cancel) setError('');
       } finally {
@@ -51,5 +72,5 @@ export function useBackupLibrary() {
     return () => { cancel = true; };
   }, [parse]);
 
-  return { library, source, loading, error, loadFile, setLibraryError: setError };
+  return { library, source, loading, error, loadFile, injectLibrary, clearLibrary, setLibraryError: setError };
 }

@@ -2,7 +2,12 @@
 .modern-main { flex: 1; min-width: 0; }
 .dim { color: var(--dim); } .err { color: var(--err); } .dirty { color: var(--accent2); font-weight: 700; }
 .program-head { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-bottom: 12px; }
-.program-head input { min-width: 210px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.program-head input { min-width: 210px; max-width: 100%; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 560px) {
+  .program-head { align-items: flex-start; gap: 7px; }
+  .program-head label { flex: 1 1 100%; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .program-head input { width: 100%; min-width: 0; box-sizing: border-box; }
+}
 .program-head button { font-size: 11px; padding: 3px 8px; }
 .program-head .program-push:not(:disabled) { color: var(--accent2); border-color: color-mix(in srgb, var(--accent2), transparent 35%); }
 .patch-io-error { max-width: 76ch; margin: -5px 0 10px; font-size: 11.5px; }
@@ -66,6 +71,13 @@
 .fxslot-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; color: var(--dim); font-size: 11px; }
 .fxslot-head strong { color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
 .fx-params { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); }
+.lib-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0 4px; }
+.lib-empty-copy { max-width: 68ch; }
+.lib-empty-copy strong { display: block; margin-bottom: 4px; color: var(--mx-text); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.lib-empty-copy p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.lib-emptybtn { flex: 0 0 auto; border: 1px solid var(--mx-accent); border-radius: 7px; background: transparent; color: var(--mx-accent); padding: 7px 13px; font-size: 12px; font-weight: 750; cursor: pointer; }
+.lib-emptybtn:hover { background: color-mix(in srgb, var(--mx-accent) 10%, transparent); }
+@media (max-width: 700px) { .lib-empty { align-items: stretch; flex-direction: column; } .lib-emptybtn { align-self: flex-start; } }
 .librarian .lib-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .lib-toolbar input:first-child { flex: 1; }
 .fileload input { display: none; }
@@ -406,3 +418,44 @@
   line-height: 1.45;
 }
 .arp-mismatch-banner strong { color: #e8b400; white-space: nowrap; }
+
+/* --- parameter-family clustering + consultable labels ----------------------------- */
+
+/* family caption inside a band: full-width divider row that answers "what group is
+   this knob in" — MFX1 / MFX2 / master EQ / voice / knob assigns … */
+.mf-cluster-head {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  margin: 6px 0 -2px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--dim) 22%, transparent);
+  color: var(--dim);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.mf-cluster-contents:first-child .mf-cluster-head { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* consultable truncated labels: hovering a field expands its ellipsized label into a
+   floating overlay — full text instantly, no waiting for the native tooltip. The row
+   keeps a min-height so the control below never shifts. */
+.mfield { position: relative; }
+.knoblab-row { min-height: 15px; }
+.mfield.trunc:hover .knoblab-text,
+.mfield.trunc:hover .mx-knob-label {
+  position: absolute;
+  top: -3px;
+  z-index: 30;
+  overflow: visible;
+  white-space: nowrap;
+  max-width: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel2, var(--mx-panel));
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.45);
+  color: var(--mx-text);
+  pointer-events: none;
+}
+.mfield.trunc:hover .knoblab-text,
+.mfield.trunc:hover .mx-knob-label { left: 50%; transform: translateX(-50%); }

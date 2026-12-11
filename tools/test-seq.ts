@@ -314,6 +314,10 @@ console.log('recorder durations');
   check('song roundtrip preserves lanes + flags',
     back?.lanes.length === 3 && back.lanes[1]!.ch === 5 && notesAt({ length: 16, stepsPerBeat: 4, events: back.lanes[1]!.events }, 4)[0]?.note === 65);
 
+  const transportRoundtrip = parseSong(serializeSong({ ...song, tempo: 137, swing: 18 }));
+  check('song roundtrip preserves tempo + swing metadata',
+    transportRoundtrip?.tempo === 137 && transportRoundtrip.swing === 18);
+
   // v1 single-map file migrates to lane A
   const v1 = JSON.stringify({ v: 1, length: 8, stepsPerBeat: 4, events: { 2: [{ note: 62, velocity: 100, gate: 1 }] } });
   const migrated = parseSong(v1);

@@ -666,3 +666,129 @@ To design next session. Raw material:
 - Local main is even with origin (PR #2 merged). Branch feaeture/CombinationAndDetails fully merged.
 - Synth state after the verification session: restored; U215 intact (combi writes never landed);
   user reselects patches as needed.
+
+---
+
+## SESSION NOTE — Patch7A launch pass (working tree only, not committed)
+
+Branch: `feature/deployChanges`. No commits were made in this pass.
+
+Product naming decision: **PATCH:7A** (plain-text/package form **Patch7A**), after
+`0x7A`, the shared X50/microX SysEx family identifier. Public copy uses the hardware
+names descriptively ("for the Korg microX and X50") while the footer disclaims any
+Korg affiliation. Avoid `TritonMicro X`, `microPatchX`, or similar names in public branding.
+
+Implemented in the working tree:
+- Rebranded header, unsupported-browser page, Settings project copy, README, package
+  name, favicon, web manifest, Open Graph/Twitter metadata, and JSON-LD software metadata.
+- Added `public/og.svg` source plus rendered `public/og.png` (1200×630) for link previews.
+- Reworked the disconnected state into a first-run hero: dead-screen rescue message,
+  USB/MIDI permission steps, connect CTA, and direct `.syx` backup loading.
+- Footer now states independent/unofficial status and the RAM-only editing safety model.
+- Modern workspace first-run ordering: Librarian moved near the top; oscillator/filter/FX/arp
+  editor modules stay out of the empty first-run wall until an editor exists; the dev
+  test keyboard is hidden in the factory layout.
+- Librarian empty state is now a polished offline-backup prompt instead of a native file input.
+- Default theme starts on the dark hardware-inspired variant; theme labels avoid using
+  microX as product branding. Existing localStorage keys were intentionally not migrated.
+- Mobile screenshot verification uses real device-metrics emulation. Plain Chrome headless
+  has a minimum 500 px layout width, so narrow screenshots without CDP emulation are misleading.
+
+Verification this pass:
+- `npm run build` passes (only the known >500 kB chunk warning).
+- `npx tsx tools/test-seq.ts` passes.
+- `npm run lint` still exits on the documented pre-existing duplicate `note` error in
+  `tools/hw/test-arp-performance.ts`; remaining output is warnings.
+- Desktop and true 390 px mobile screenshots inspected; first-run layout fits without
+  horizontal overflow.
+
+Remaining before public deploy:
+- Choose host/domain, then replace relative `/og.png` preview metadata with absolute URLs
+  if needed by crawlers.
+- Decide whether the GitHub repo itself is renamed; the public Settings UI no longer links
+  to the private repository regardless of the repo name.
+- Capture a short demo GIF/video before forum outreach.
+- Optional deeper visual pass on module interiors; this pass focused on launch shell,
+  first-run UX, metadata, and mobile fit.
+
+Addendum — positioning refinement (still uncommitted):
+- Public messaging now treats dead-screen rescue as the origin story, not the whole market:
+  Patch7A is also a modern cross-platform editor/librarian for owners whose screens work.
+- The step sequencer is now a first-class launch angle because the hardware never included
+  a sequencer. OG artwork uses "The missing screen. / The missing sequencer." and hero/SEO
+  copy mentions cross-platform use, no aging plugin/OS-specific install, and no flash writes.
+- Project settings no longer expose the private GitHub repo or empty donate/community rows.
+  Upstream x50-editor attribution remains available in a collapsed legal notice with the
+  complete MIT license text. This is intentionally attribution/compliance, not marketing.
+- The former browser "profile" export is being productized as a portable workspace file:
+  `patch7a-workspace-YYYY-MM-DD.json`. It includes the current program edit-buffer autosave,
+  sequencer current sketch + slots, favorites, visualizer state, module layout, theme and
+  preferences. Import merges keys and is backward-compatible with legacy `profile` exports.
+
+Addendum — sequencer files, developer links and attribution audit (still uncommitted):
+- Standalone sequencer export is now a full-fidelity Patch7A archive:
+  `patch7a-seq-YYYY-MM-DD.json`, envelope `{app:'patch7a',kind:'patch7a-seq',v:2,exportedAt,current,slots}`.
+  Import accepts this format and legacy `{kind:'seq-patterns',v:1}` files. Slots merge without deletion;
+  the archived current sketch is loaded only after explicit confirmation.
+- Inner song serialization is v3 and now round-trips optional transport metadata (`tempo`, `swing`)
+  in addition to lanes, mutes/solos, per-lane channels, drum-map flags, mode and chain. v1 single-map
+  and v2 single-lane-chain files remain supported by migration.
+- Settings → Project links the developer profile as `@Leampa`. The Ko-fi row remains hidden until
+  `PROJECT_LINKS.donate` is filled with the real page URL; the private repository row stays hidden.
+- Upstream attribution audit: a fresh clone of `Ithrial/x50-editor` was hash-compared against `src/core/`.
+  `validate.ts`, `spec.ts`, `fields.ts` and `effects.ts` are byte-identical to upstream; `editor.ts`,
+  `model.ts` and `sysex.ts` are modified derivatives. Because upstream is MIT-licensed and substantial
+  portions remain, preserving the copyright/permission notice is a license requirement rather than a
+  marketing choice. Current implementation keeps it low-key: collapsed Settings attribution plus
+  `src/core/NOTICE.md`.
+- Re-verified after these edits: `npm run build` passes; `npx tsx tools/test-seq.ts` passes, including
+  the new tempo/swing serialization round-trip check.
+
+Addendum — demo mode (uncommitted, on top of fe8da83):
+- "Explore the demo" is a first-class offline journey: generated example content, no hardware
+  needed, zero MIDI traffic. `src/ui/demo/demoData.ts` builds the library programmatically
+  from the spec tables — 10 programs across banks A/B/E (bank E shows the microX-only fifth
+  bank), 2 combinations, 3 arp patterns, 1 drum kit shell, 1 multi shell. NOT Korg factory
+  data: plausible synth-101 values, DEMO-prefixed names, validated in-range against the spec.
+- `useBackupLibrary` gained `injectLibrary`/`clearLibrary` and a 'demo' source; a userProvided
+  ref fixes a real race where the dev auto-capture fetch (or any late file load) could
+  overwrite a deliberate library choice.
+- App wiring: enterDemo injects the library, opens the featured program offline
+  (`openPatchInEditor(p, null)` — no probes, no live sync) and populates the combination
+  module with the demo combi. The hero collapses while demo is active; a slim banner carries
+  context + connect synth (discard-guarded) + exit actions. Header status gains 'demo'.
+- Deep-link: `?demo=1` or `#demo` auto-enters demo on load — the shareable URL for outreach.
+- Exit demo: clears library + editor + combi (dirty-guarded), hero returns.
+- Pre-existing app-wide bug fixed in passing: `index.css` filled buttons with solid accent on
+  hover while `system.css` (loaded later) set accent text — accent-on-accent made every plain
+  button unreadable on hover. system.css hover now restates the gradient background.
+- Verified: build passes; seq tests pass; browser walkthrough — edit/undo/dirty cycle works
+  offline, librarian/combi/sequencer render, exit demo returns to first-run. Desktop headless
+  screenshots at 1400px confirm hero CTA layout and populated demo workspace.
+
+Addendum — UI/UX clarity pass (uncommitted, on top of 639a09c):
+- Audition synth + demo seed groove SHELVED in git stash@{0} ("browser audition synth +
+  demo seed groove — shelved 2026-01") — user not convinced; restore with `git stash pop`
+  or `git stash show -p stash@{0}` if revisited.
+- Master volume: removed the decorative tick ring (.mvol-ticks) — it spatially collided
+  with the knob's own value arc, which already reads as a dial.
+- Parameter-family clustering in SpecModule: CLUSTER_RULES in fields.tsx group fields
+  into visual families (MFX1/MFX2/fx chain/master EQ/performance in effects; voice/SW1/
+  SW2/knob assigns/scale·misc in program COMMON) with caption rows + divider lines.
+  Stable grouping by first occurrence — the spec byte order interleaves families, so
+  consecutive-run grouping fragments. Rules are case-INSENSITIVE: spec field names are
+  title case ('Master EQ Low Gain'), not uppercase — an uppercase-only first pass
+  silently missed half the families. Captions render only when a band has 2+ families,
+  so well-ordered sections (oscillators) stay untouched.
+- Consultable truncated labels: hovering any field expands its ellipsized label into a
+  floating overlay with the full text instantly (native title tooltips remain as the
+  byte/para reference). Label rows keep min-height so nothing shifts.
+- Demo programs now carry a musical effects baseline (MFX1 St. Chorus + MFX2 Reverb Dry
+  Plate, both on — bytes 56/57/76/77 per FX_SLOTS) so the Effects module renders its
+  type-dependent parameter blocks in demo mode.
+
+Refinement: hover-expansion is now opt-in per field — mouseenter measures
+scrollWidth vs clientWidth and only truly ellipsized knob labels get the .trunc
+class the expansion CSS requires. Slider rows never expand (wide enough by design).
+React enter/leave is delegated through mouseover — raw mouseenter dispatch does not
+trigger handlers in tests; dispatch mouseover instead.

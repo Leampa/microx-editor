@@ -10,7 +10,7 @@ import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { Knob } from '../design/Knob';
 import { usePrefs, setPref, fieldKey } from './prefs';
 
-export type HeaderStatus = 'offline' | 'connecting' | 'connected' | 'live' | 'error';
+export type HeaderStatus = 'offline' | 'connecting' | 'connected' | 'live' | 'error' | 'demo';
 
 const STATUS_LABEL: Record<HeaderStatus, string> = {
   offline: 'offline',
@@ -18,6 +18,7 @@ const STATUS_LABEL: Record<HeaderStatus, string> = {
   connected: 'connected',
   live: 'live sync',
   error: 'error',
+  demo: 'demo mode',
 };
 
 export interface LastParam { name: string; value: number }
@@ -109,9 +110,11 @@ export function AppHeader(props: AppHeaderProps): ReactNode {
   return (
     <header className={`hdr${compact ? ' compact' : ''}`}>
       <div className="hdr-brand">
-        <span className="hdr-wordmark">microX</span>
-        <span className="hdr-project">Sync project</span>
-        <span className="hdr-tagline">offline-first librarian · RAM-safe editor · blind-unit screen</span>
+        <span className="hdr-wordmark" aria-label="PATCH:7A">
+          <span className="hdr-wordmark-patch">PATCH</span><span className="hdr-wordmark-id">:7A</span>
+        </span>
+        <span className="hdr-project">microX / X50 editor</span>
+        <span className="hdr-tagline">browser librarian · RAM-safe control · blind-unit screen</span>
       </div>
 
       <div className="hdr-status">
