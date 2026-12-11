@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { PatchEditor } from '../../core/editor';
 import type { ParamField } from '../../core/spec';
 import { DMOD_SOURCES, EFFECTS, FX_SLOTS, getEffect, paramMax, paramMin, readEffectParam, type EffectParam, type FxSlot } from '../../core/effects';
@@ -30,6 +30,17 @@ function rangeOf(field: ParamField) {
 function isOnOff(ui: unknown): ui is { type: 'enum'; options: [number, string][] } {
   const u = ui as { type?: string; options?: [number, string][] };
   return u.type === 'enum' && !!u.options && u.options.length === 2 && /off/i.test(u.options[0]![1]) && /on/i.test(u.options[1]![1]);
+}
+
+/**
+ * Mark the field as truncated only when its knob label is ACTUALLY ellipsized —
+ * the hover-expansion CSS is scoped to `.trunc` so well-fitting labels never flash
+ * an overlay, and slider rows (always wide enough) never opt in at all.
+ */
+function markTruncation(e: ReactMouseEvent<HTMLElement>): void {
+  const field = e.currentTarget;
+  const label = field.querySelector('.knoblab-text, .mx-knob-label');
+  field.classList.toggle('trunc', !!label && label.scrollWidth > label.clientWidth + 1);
 }
 
 /** Compact spec-driven control. Knobs cover normal musical ranges; long/rare ranges use slider+number. */
@@ -82,7 +93,7 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
     // column layout: label row (ellipsized text + info button) above the knob —
     // never clipped, and the info popover must be able to escape the cell
     return (
-      <span className="mfield knobfield" title={title}>
+      <span className="mfield knobfield" title={title} onMouseEnter={markTruncation}>
         <span className="mflabel knoblab-row">
           <span className="knoblab-text">{label}</span>
           {perfHint && <InfoButton>{perfHint}</InfoButton>}
@@ -110,6 +121,51 @@ function bandOf(f: ParamField): 'choice' | 'knob' | 'slider' {
   return r.max - r.min <= 130 ? 'knob' : 'slider';
 }
 
+/**
+ * Visual families inside one spec section — the CLUSTER_RULES answer the "which effect
+ * does this belong to" question the flat grid could not: knobs carry a small group
+ * caption (MFX1 / MFX2 / master EQ / …) and bands gain whitespace between unlike
+ * controls, the same signal-path clustering commercial synth editors use.
+ */
+const CLUSTER_RULES: [RegExp, string][] = [
+  [/^MFX1\b/i, 'MFX1'],
+  [/^MFX2\b/i, 'MFX2'],
+  [/^MFX CHAIN/i, 'fx chain'],
+  [/^MASTER EQ/i, 'master EQ'],
+  [/^SW ?1/i, 'SW1'],
+  [/^SW ?2/i, 'SW2'],
+  [/^KNOB \d/i, 'knob assigns'],
+  [/^REALTIME/i, 'knob assigns'],
+  [/^SCALE|^CATEGORY|^RANDOM/i, 'scale · misc'],
+  [/^OSCILLATOR MODE|^ASSIGN\b|^LEGATO|^PRIORITY|^SINGLE TRIGGER|^HOLD\b|^BUS SELECT|^USE DKIT/i, 'voice'],
+  [/^RIFF|^ARP\.|^ARP |^OCTAVE/i, 'performance'],
+];
+
+function clusterOf(name: string): string | null {
+  for (const [re, label] of CLUSTER_RULES) if (re.test(name)) return label;
+  return null;
+}
+
+/**
+ * Stable family grouping: all fields of one family render together under one caption,
+ * ordered by first occurrence — the spec byte order interleaves families (mfx types,
+ * on/off switches, chain controls) and consecutive-run grouping would fragment them.
+ * Ungrouped fields keep their relative order in a trailing-position run.
+ */
+function clusterRuns(fields: ParamField[]): { label: string | null; fields: ParamField[] }[] {
+  const order: (string | null)[] = [];
+  const byLabel = new Map<string | null, ParamField[]>();
+  for (const f of fields) {
+    const label = clusterOf(f.name);
+    if (!byLabel.has(label)) {
+      byLabel.set(label, []);
+      order.push(label);
+    }
+    byLabel.get(label)!.push(f);
+  }
+  return order.map((label) => ({ label, fields: byLabel.get(label)! }));
+}
+
 export function SpecModule({ editor, sections, empty = 'No mapped parameters' }: { editor: PatchEditor; sections: [string, ParamField[]][]; empty?: string }) {
   const [active, setActive] = useState(0);
   if (!sections.length) return <p className="dim">{empty}</p>;
@@ -125,15 +181,25 @@ export function SpecModule({ editor, sections, empty = 'No mapped parameters' }:
     <div className="specmodule">
       {sections.length > 1 && <nav className="minitabs">{sections.map(([s], i) => <button type="button" key={s} className={i === idx ? 'active' : ''} onClick={() => setActive(i)}>{s}</button>)}</nav>}
       <div className="spec-bands">
-        {choices.length > 0 && (
-          <div className="mf-band mf-band-choices">{choices.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
-        )}
-        {knobs.length > 0 && (
-          <div className="mf-band mf-band-knobs">{knobs.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
-        )}
-        {sliders.length > 0 && (
-          <div className="mf-band mf-band-sliders modern-fields">{sliders.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}</div>
-        )}
+        {([
+          ['choices', choices, 'mf-band mf-band-choices'],
+          ['knobs', knobs, 'mf-band mf-band-knobs'],
+          ['sliders', sliders, 'mf-band mf-band-sliders modern-fields'],
+        ] as const).map(([band, bandFields, cls]) => {
+          if (!bandFields.length) return null;
+          const runs = clusterRuns(bandFields);
+          const clustered = runs.filter((r) => r.label).length >= 2;
+          return (
+            <div key={band} className={cls}>
+              {runs.map((run, ri) => (
+                <span key={ri} className="mf-cluster-contents" style={{ display: 'contents' }}>
+                  {clustered && run.label && <span className="mf-cluster-head">{run.label}</span>}
+                  {run.fields.map((f) => <SmartField key={key(f)} editor={editor} field={f} />)}
+                </span>
+              ))}
+            </div>
+          );
+        })}
       </div>
       <div className="dim section-count">{name}: {fields.length} parameters</div>
     </div>
@@ -185,7 +251,7 @@ export function FxParamControl({ editor, slot, param }: { editor: PatchEditor; s
   const format = (v: number) => fxValueText(param, v);
   if (max - min <= 130) {
     return (
-      <span className="mfield knobfield" title={title}>
+      <span className="mfield knobfield" title={title} onMouseEnter={markTruncation}>
         <Knob value={value} min={min} max={max} onChange={set} label={label} size={47} bipolar={min < 0} format={format} />
       </span>
     );

@@ -139,11 +139,6 @@ function MasterVolume({ connected, onSend, onSendCC }: {
           onChange={send}
           title="CC7 master volume — drag vertically (coarse) or horizontally (fine)"
         />
-        <span className="mvol-ticks" aria-hidden="true">
-          {Array.from({ length: 11 }, (_, i) => (
-            <span key={i} className="mvol-tick" style={{ transform: `rotate(${-135 + i * 27}deg) translateY(-48px)` }} />
-          ))}
-        </span>
       </div>
       <div className="mvol-btns">
         <button
