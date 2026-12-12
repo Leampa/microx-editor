@@ -856,14 +856,6 @@
 }
 .set-note.dim { color: var(--mx-dim); }
 .set-note.err, .err { color: var(--mx-danger); }
-.set-modules {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 6px 16px;
-}
-.set-module-row {
-  min-width: 0;
-}
 
 /* Workspace layout map — a miniature of the module grid, not a freeform canvas. */
 .set-layout-map {
@@ -1215,30 +1207,6 @@
   color: var(--mx-text);
   font-family: var(--mx-mono-font);
   letter-spacing: 0.05em;
-}
-
-/* unsupported-browser screen + collapsible log */
-.unsupported-brand {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.narrow-shell {
-  max-width: 640px;
-  padding-top: 60px;
-}
-.log-details summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim);
-  padding: 4px 0;
-}
-.log-details[open] summary {
-  margin-bottom: 6px;
 }
 
 .set-importlbl {

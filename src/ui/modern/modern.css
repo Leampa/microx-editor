@@ -151,13 +151,6 @@
 .arp-keylegend .web::before { background: #4d8dff; }
 .arp-keylegend .in::before { background: #31c76a; }
 .arp-keylegend .both::before { background: #ff9430; }
-.arp-keys { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; width: 100%; min-width: 0; }
-.arp-keys button { min-width: 0; height: 47px; padding: 1px; font-size: clamp(6px, .72vw, 8px); display: flex; align-items: flex-end; justify-content: center; border-radius: 4px; overflow: hidden; }
-.arp-keys button.white { background: linear-gradient(#ddd, #999); color: #111; }
-.arp-keys button.black { background: linear-gradient(#333, #050505); color: #ddd; height: 34px; }
-.arp-keys button.web { background: linear-gradient(#62a5ff, #2465d8); color: #fff; box-shadow: 0 0 8px rgba(77, 141, 255, .55); }
-.arp-keys button.in { background: linear-gradient(#42d77a, #15843e); color: #fff; box-shadow: 0 0 8px rgba(49, 199, 106, .5); }
-.arp-keys button.both { background: linear-gradient(#ffbd59, #e06416); color: #fff; box-shadow: 0 0 10px rgba(255, 148, 48, .6); }
 
 /* piano-style test keyboard */
 .piano-testkeys { overflow: visible; }
@@ -293,7 +286,6 @@
 .combi-arprow { display: flex; align-items: center; gap: 6px; font: 10px/1 ui-monospace, Menlo, monospace; color: var(--mx-dim); }
 .combi-arprow > span:first-child { flex: 0 0 42px; }
 .combi-arprow select { flex: 1 1 auto; min-width: 0; font-size: 10px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
-.combi-arpflags { display: flex; gap: 4px; }
 .combi-arptoggle { font: 10px/1 ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--mx-module-border); background: var(--mx-panel); color: var(--mx-dim); cursor: pointer; }
 .combi-arptoggle.on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
 .combi-arptoggle:disabled { opacity: 0.35; cursor: default; }
@@ -376,13 +368,6 @@
 }
 .mvol-btn-panic:active { color: #fff; background: var(--mx-accent); border-color: var(--mx-accent); }
 .mvol-knobwrap { position: relative; display: inline-flex; padding: 12px; }
-.mvol-ticks { position: absolute; inset: 0; pointer-events: none; }
-.mvol-tick {
-  position: absolute; left: 50%; top: 50%;
-  width: 2px; height: 7px; margin: -3.5px 0 0 -1px;
-  background: color-mix(in srgb, var(--dim) 70%, transparent);
-  border-radius: 1px;
-}
 .mvol-note { font-size: 10px; letter-spacing: .04em; text-align: center; }
 
 /* beta/dev module badges */

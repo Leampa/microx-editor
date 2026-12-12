@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
 import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
 import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
@@ -15,7 +15,7 @@ import {
 import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import { Mode } from './core/sysex';
 import ModernWorkspace from './ui/modern/ModernWorkspace';
-import { ClassicMode } from './ui/classic';
+const ClassicMode = lazy(() => import('./ui/classic').then((m) => ({ default: m.ClassicMode })));
 import { useBackupLibrary } from './ui/useBackupLibrary';
 import { editBufferDump } from './core/library';
 import type { ArpParamUpdate } from './core/arp';
@@ -1235,7 +1235,9 @@ export default function App() {
           <ErrorBoundary fallback={(error, retry) => (
             <section className="sys-modulecard bottomcard"><h3>Classic LCD crashed</h3><p className="dim">{error.message}</p><button type="button" onClick={retry}>Retry</button></section>
           )}>
-            <ClassicMode editor={editor} onRefresh={refreshEditor} />
+            <Suspense fallback={<section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">loading…</p></section>}>
+              <ClassicMode editor={editor} onRefresh={refreshEditor} />
+            </Suspense>
           </ErrorBoundary>
         ) : (
           <section className="sys-modulecard bottomcard">
