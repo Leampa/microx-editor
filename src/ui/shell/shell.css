@@ -133,6 +133,7 @@
   background: var(--mx-danger);
   box-shadow: 0 0 7px color-mix(in srgb, var(--mx-danger) 75%, transparent);
 }
+.hdr-led-disconnected { background: var(--mx-warn, #c80); box-shadow: 0 0 6px color-mix(in srgb, var(--mx-warn, #c80) 70%, transparent); }
 .hdr-led-demo {
   background: var(--mx-accent);
   box-shadow: 0 0 7px color-mix(in srgb, var(--mx-accent) 75%, transparent);

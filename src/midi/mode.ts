@@ -63,6 +63,10 @@ export async function ensureMode(
   let lastMode: number | undefined;
   let lastError: string | undefined;
 
+  // own the wire for the whole retry loop — a concurrent poll/refresh must not
+  // interleave its requests or steal a func-42 reply meant for verification
+  const release = link.hold();
+  try {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const current = await queryMode(link, channel, timeoutMs);
@@ -106,6 +110,9 @@ export async function ensureMode(
     attempts: maxAttempts,
     error: lastError ?? `still in ${modeLabel(lastMode)} after ${maxAttempts} attempts`,
   };
+  } finally {
+    release();
+  }
 }
 
 export const ensureProgEdit = (link: MidiLink, channel: number, opts?: { attempts?: number; timeoutMs?: number }) =>
