@@ -48,3 +48,11 @@ In `VID_20261211_215843` the PROG PAGE MENU for B051 "D'n'B/GarageBass" draws **
 Master Effect stay normal. The program dump says `OSCILLATOR MODE = Single (0)` — the OSC2/Filter 2/Amp 2 bytes are still present (a copy of OSC1) but unused.
 Rule implemented from this evidence: **Oscillator Mode Single ⇒ the OSC2 chain (Oscillator 2, Filter 2, Amp 2) is not used.**
 Unverified: what the panel ghosts in `Drums` mode (to be captured on hardware).
+
+## 4. Hardware finding: GLOBAL dump writes persist (2026-12-11, dead-screen microX, fw 1.0.0b4)
+
+- Sending a GLOBAL dump (func 0x51) is ACKed (`F0 42 30 7A 23 F7`) in PROG EDIT and in COMBI PLAY — it is **not** mode-gated.
+- Changing Master Tune by +1 cent via a full global dump was applied (readback identical), and **survived a power cycle**.
+  So a global dump write is a persistent write, not a RAM-only edit; it breaks the "never writes flash" guarantee.
+- The original global dump was restored byte-identically afterwards (saved at `~/microX-lab/global-deadscreen-unit-2026-12-11.hex`).
+- Consequence: Global stays view-only in the app unless the user explicitly opts into a clearly labelled persistent write.
