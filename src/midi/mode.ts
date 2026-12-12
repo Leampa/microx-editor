@@ -24,6 +24,46 @@ export function modeFromState(msg: Uint8Array): number | null {
   return msg.length > 5 && msg[4] === Fn.ModeAndState ? (msg[5]! & 0x7f) : null;
 }
 
+export interface GlobalModeSettings {
+  localControl: boolean;
+  midiClock: 'Internal' | 'Ext-MIDI' | 'Ext-USB' | 'Auto';
+  bankMap: 'KORG' | 'GM(2)';
+  powerOnMode: 'Reset' | 'Memorize';
+  receiveRealtime: boolean;
+  programChange: boolean;
+  bankChange: boolean;
+  combinationChange: boolean;
+  aftertouch: boolean;
+  controlChange: boolean;
+  noteFilter: 'ALL' | 'EVEN' | 'ODD' | 'unknown';
+  memoryProtect: { label: string; protected: boolean }[];
+}
+
+/** Decode the GLOBAL-mode status bytes embedded in func-42 MODE AND STATE.
+ * These settings are not present in the func-51 GLOBAL dump; func-42 is the
+ * only documented live readout. No corresponding parameter-change write exists. */
+export function globalSettingsFromState(msg: Uint8Array): GlobalModeSettings | null {
+  if (msg.length < 10 || msg[4] !== Fn.ModeAndState) return null;
+  const ss = msg[7] ?? 0;
+  const ff = msg[8] ?? 0;
+  const pp = msg[9] ?? 0;
+  const noteFilterValue = (ff >> 5) & 0x03;
+  return {
+    localControl: !!(ss & 0x01),
+    midiClock: (['Internal', 'Ext-MIDI', 'Ext-USB', 'Auto'] as const)[(ss >> 1) & 0x03]!,
+    bankMap: ss & 0x10 ? 'GM(2)' : 'KORG',
+    powerOnMode: ss & 0x20 ? 'Memorize' : 'Reset',
+    receiveRealtime: !!(ss & 0x40),
+    programChange: !!(ff & 0x01),
+    bankChange: !!(ff & 0x02),
+    combinationChange: !!(ff & 0x04),
+    aftertouch: !!(ff & 0x08),
+    controlChange: !!(ff & 0x10),
+    noteFilter: noteFilterValue === 0 ? 'ALL' : noteFilterValue === 1 ? 'EVEN' : noteFilterValue === 2 ? 'ODD' : 'unknown',
+    memoryProtect: ['Program', 'Combination', 'Multi', 'Drums', 'ArpeggioPattern', 'Ext.Control'].map((label, i) => ({ label, protected: !!(pp & (1 << i)) })),
+  };
+}
+
 export function modeLabel(mode: number | null | undefined): string {
   switch (mode) {
     case Mode.CombiPlay: return 'COMBI PLAY';

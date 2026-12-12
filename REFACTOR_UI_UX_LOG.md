@@ -883,3 +883,19 @@ Verification this round: `npm run build`, `npx tsx tools/test-link.ts`,
 `npx tsx tools/test-seq.ts` all pass. `npm run lint` still exits on the documented
 pre-existing duplicate `note` error in `tools/hw/test-arp-performance.ts`; no new func-40
 lint error was introduced.
+
+## 2026-12-12 late-night — sequencer retention/navigation + live MIDI globals
+
+- Seq length edits no longer destroy notes beyond the active loop. `normalizeSong` preserves
+  valid lane events through the 64-step maximum, so typing 64→32 (including the transient `3`)
+  hides steps 32+ instead of erasing them; raising the length restores them. The steps control
+  shows `+N hidden` while preserved out-of-loop notes exist. Regression coverage added to
+  `tools/test-seq.ts`, including serialization roundtrip.
+- Seq register navigation no longer steals the user's scroll after painting: content recentering
+  now checks whether ANY note is actually visible instead of comparing only the aggregate lo/hi
+  range. Explicit one-octave up/down buttons were added beside the register minimap.
+- Global module gained a `MIDI` sub-tab decoding the GLOBAL-mode `ss/ff/pp` bytes carried by
+  MODE AND STATE: local control, MIDI clock, realtime receive, bank map, power-on mode, MIDI
+  filters and memory-protect bits. These are live read-only values; the MIDI implementation
+  exposes no global parameter-change write for them, and browser input/output port selection
+  remains in Settings → Device / MIDI.

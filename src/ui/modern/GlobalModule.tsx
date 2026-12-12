@@ -9,6 +9,7 @@ import type { Patch } from '../../core/model';
 import { decodeGlobal, type GlobalView, FOOT_SW_ASSIGN_NAMES, FOOT_PEDAL_ASSIGN_NAMES } from '../../core/globalView';
 import { GLOBAL_EDIT_FIELDS, diffGlobal, applyGlobalEdits, readGlobalField, type GlobalEditKey } from '../../core/globalEdit';
 import type { GlobalWriteResult } from '../../midi/globalWrite';
+import { globalSettingsFromState } from '../../midi/mode';
 import { InfoButton } from '../design/InfoButton';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -83,13 +84,15 @@ function resultText(r: GlobalWriteResult): { kind: 'ok' | 'err' | 'info'; text: 
   }
 }
 
-export default function GlobalModule({ globalPatch, source, onReadGlobal, connected, write, demo }: {
+export default function GlobalModule({ globalPatch, source, onReadGlobal, connected, write, demo, modeState }: {
   globalPatch: Patch | null;
   source: string | null;
   onReadGlobal?: () => void;
   connected: boolean;
   write?: GlobalWriteProps;
   demo?: boolean;
+  /** live MODE AND STATE — source for MIDI/global flags absent from the dump */
+  modeState?: Uint8Array | null;
 }): ReactNode {
   const [tab, setTab] = useState(0);
   const [editMode, setEditMode] = useState(false);
@@ -111,6 +114,7 @@ export default function GlobalModule({ globalPatch, source, onReadGlobal, connec
     }
   }
   const data = globalPatch?.data ?? null;
+  const midiGlobals = modeState ? globalSettingsFromState(modeState) : null;
 
   // draft entries that no longer differ from a reloaded baseline drop out
   const baseline = data;
@@ -182,7 +186,7 @@ export default function GlobalModule({ globalPatch, source, onReadGlobal, connec
     return <Row label={label} value={fieldInput(f, valueOf(key), (v) => setDraftValue(key, v))} dirty={dirty} />;
   };
 
-  const tabs = ['Basic', 'Foot', 'Auto arp', 'Scale', 'Category names'];
+  const tabs = ['Basic', 'Foot', 'Auto arp', 'Scale', 'Category names', 'MIDI'];
 
   return (
     <div className="global-module">
@@ -269,6 +273,30 @@ export default function GlobalModule({ globalPatch, source, onReadGlobal, connec
                 <div className="dim gv-cathead">Combination categories</div>
                 <ol>{view.combinationCategoryNames.map((n, i) => <li key={i}>{n}</li>)}</ol>
               </div>
+            </div>
+          )}
+
+          {tab === 5 && (
+            <div className="gv-grid">
+              {!connected && <Row label="MIDI globals" value={<span className="dim">connect the synth — MODE AND STATE is the live source</span>} />}
+              {connected && !midiGlobals && <Row label="MIDI globals" value={<span className="dim">waiting for MODE AND STATE…</span>} />}
+              {midiGlobals && (
+                <>
+                  <Row label="Local control" value={midiGlobals.localControl ? 'On' : 'Off'} />
+                  <Row label="MIDI clock" value={midiGlobals.midiClock} />
+                  <Row label="Receive ext. realtime" value={midiGlobals.receiveRealtime ? 'On' : 'Off'} />
+                  <Row label="Bank map" value={midiGlobals.bankMap} />
+                  <Row label="Power on mode" value={midiGlobals.powerOnMode} />
+                  <Row label="Program change filter" value={midiGlobals.programChange ? 'enabled' : 'disabled'} />
+                  <Row label="Bank change filter" value={midiGlobals.bankChange ? 'enabled' : 'disabled'} />
+                  <Row label="Combination change filter" value={midiGlobals.combinationChange ? 'enabled' : 'disabled'} />
+                  <Row label="Aftertouch filter" value={midiGlobals.aftertouch ? 'enabled' : 'disabled'} />
+                  <Row label="Control change filter" value={midiGlobals.controlChange ? 'enabled' : 'disabled'} />
+                  <Row label="Note filter" value={midiGlobals.noteFilter} />
+                  <Row label="Memory protect" value={midiGlobals.memoryProtect.some((x) => x.protected) ? midiGlobals.memoryProtect.filter((x) => x.protected).map((x) => x.label).join(', ') : 'all writable'} />
+                  <Row label="Editing" value={<span className="dim">read-only — the MIDI protocol exposes these in MODE AND STATE but provides no global parameter-change write; browser input/output ports stay in Settings → Device / MIDI</span>} />
+                </>
+              )}
             </div>
           )}
 
