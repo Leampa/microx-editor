@@ -28,7 +28,7 @@ import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, session
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { downloadBlob } from './ui/download';
 import { buildDemoLibrary } from './ui/demo/demoData';
-import { autosaveAllowed, canEnterDemo, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
+import { autosaveAllowed, canEnterDemo, createLatestGuard, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
 import './ui/shell/shell.css';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -59,6 +59,9 @@ export default function App() {
   const enableErrorRef = useRef('');
   const editorRef = useRef<PatchEditor | null>(null);
   const errorToastDedupeRef = useRef(createToastDeduper(() => Date.now()));
+  const openGuardRef = useRef(createLatestGuard());
+  const disconnectedRef = useRef(false);
+  const [disconnected, setDisconnected] = useState(false);
   const link = linkRef.current;
   const midiSupported = MidiLink.supported();
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
@@ -273,7 +276,7 @@ export default function App() {
     setBusy(true);
     say('TX device inquiry', 'tx');
     try {
-      const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000);
+      const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000, { retries: 1, retryDelayMs: 400 });
       const id = parseDeviceInquiry(reply)!;
       setIdentity(id);
       const g = GEOMETRY[id.model];
@@ -294,7 +297,7 @@ export default function App() {
     const ch = id.channel;
     say(`TX mode/state request (ch ${ch + 1})`, 'tx');
     try {
-      const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000);
+      const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000, { retries: 1, retryDelayMs: 400 });
       setModeState(reply);
       say(`RX mode & state: ${hex(reply)}`, 'rx');
       const mode = modeFromState(reply);
@@ -314,7 +317,7 @@ export default function App() {
     const ch = id.channel;
     say(`TX current program dump request (ch ${ch + 1})`, 'tx');
     try {
-      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000, { retries: 1, retryDelayMs: 400 });
       const dump = parseDump(reply);
       const expected = SPEC.tables.program.size;
       const p: Patch = { kind: 'program', index: null, data: dump.data };
@@ -343,12 +346,12 @@ export default function App() {
       say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
       return false;
     }
-    // drop the previous editor's inbound listener before attaching a new one —
-    // it lives on the shared MidiLink and would otherwise leak and double-apply
-    syncUnsubRef.current?.();
-    syncUnsubRef.current = null;
+    // latest-wins: a concurrent open (double-clicking two librarian patches) supersedes
+    // this one — superseded calls bail out after every await and never swap state
+    const token = openGuardRef.current.begin();
     const ed = new PatchEditor(p);
     let live = false;
+    let attachedSync: (() => void) | null = null;
     if (id) {
       // Respect the user's mode: inspecting a program (librarian edit / connect probe)
       // must not yank the synth out of COMBI/MULTI into PROG EDIT.
@@ -364,44 +367,61 @@ export default function App() {
           }
         } catch { /* can't tell — try live sync anyway */ }
       }
+      if (!token.isCurrent()) return false;
       if (!skipLive) {
       // Hardware-validated: func 41 writes are NAC'd unless the synth is truly in the
       // matching EDIT mode. ACK alone is not proof — ensureProgEdit re-reads MODE & STATE.
       say('checking synth mode before enabling live edit…', 'info');
-      const result = await ensureProgEdit(link, id.channel);
-      if (result.ok) {
-        live = true;
-        say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
-        // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
-        const lastLog = new Map<string, number>();
-        syncUnsubRef.current = attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
-          onError: (e) => say(`transmit error: ${e.message}`, 'err'),
-          onRemote: (pc, fields) => {
-            const key = `${pc.id},${pc.sub}`;
-            const now = Date.now();
-            if (now - (lastLog.get(key) ?? 0) > 400) {
-              lastLog.set(key, now);
-              say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
-            }
-          },
-          onRemoteEffect: (pc, slot, param) => {
-            const key = `fx:${slot}:${pc.sub}`;
-            const now = Date.now();
-            if (now - (lastLog.get(key) ?? 0) > 400) {
-              lastLog.set(key, now);
-              say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
-            }
-          },
-          onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
-        });
-      } else {
-        say(
-          `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
-          'err',
-        );
+      // own the wire across mode verification + sync attach so polls cannot interleave
+      const release = link.hold();
+      try {
+        const result = await ensureProgEdit(link, id.channel);
+        if (!token.isCurrent()) return false;
+        if (result.ok) {
+          live = true;
+          say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
+          // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
+          const lastLog = new Map<string, number>();
+          attachedSync = attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
+            onError: (e) => say(`transmit error: ${e.message}`, 'err'),
+            onRemote: (pc, fields) => {
+              const key = `${pc.id},${pc.sub}`;
+              const now = Date.now();
+              if (now - (lastLog.get(key) ?? 0) > 400) {
+                lastLog.set(key, now);
+                say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
+              }
+            },
+            onRemoteEffect: (pc, slot, param) => {
+              const key = `fx:${slot}:${pc.sub}`;
+              const now = Date.now();
+              if (now - (lastLog.get(key) ?? 0) > 400) {
+                lastLog.set(key, now);
+                say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
+              }
+            },
+            onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
+          });
+        } else {
+          say(
+            `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
+            'err',
+          );
+        }
+      } finally {
+        release();
       }
       }
     }
+    if (!token.isCurrent()) {
+      // superseded while awaiting — drop whatever this call attached, touch nothing
+      attachedSync?.();
+      return false;
+    }
+    // atomic swap: the old editor stays live-synced until the new one is ready,
+    // then the unsubscribe + attach + state swap happen in one synchronous block
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = attachedSync;
     setEditor(ed);
     setLiveSync(live);
     say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
@@ -447,6 +467,7 @@ export default function App() {
       return;
     }
     setBusy(true);
+    const releaseLink = link.hold();
     try {
       const ch = identity.channel;
       if (reselectPc != null) {
@@ -482,7 +503,7 @@ export default function App() {
         }
         // ProgPlay: the PC already committed on the synth — nothing to re-drive.
       }
-      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000, { retries: 1, retryDelayMs: 400 });
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
@@ -491,6 +512,7 @@ export default function App() {
     } catch (e) {
       say(`refresh failed: ${(e as Error).message}`, 'err');
     } finally {
+      releaseLink();
       setBusy(false);
     }
   };
@@ -761,6 +783,7 @@ export default function App() {
     if (!openPorts()) return;
     backingUpRef.current = true;
     backupLockLogRef.current = false;
+    const releaseBackupHold = link.hold();
     const controller = new AbortController();
     backupAbortRef.current = controller;
     setBackingUp(true);
@@ -790,6 +813,7 @@ export default function App() {
       if ((e as Error).message === 'cancelled') say('backup cancelled', 'info');
       else say(`backup failed: ${(e as Error).message}`, 'err');
     } finally {
+      releaseBackupHold();
       backupAbortRef.current = null;
       backingUpRef.current = false;
       setBackingUp(false);
@@ -826,6 +850,7 @@ export default function App() {
     setConnectRunning(true);
     setConnectError(null);
     setConnectSteps(freshConnectSteps());
+    const releaseConnectHold = link.hold();
     try {
       // 1 — MIDI access (with SysEx)
       setStep('access', { state: 'active' });
@@ -904,10 +929,13 @@ export default function App() {
 
       // 6 — editor + live sync verification
       const live = await openPatchInEditor(patch, id, { respectForeignMode: true });
+      setDisconnected(false);
+      disconnectedRef.current = false;
       setStep('ready', { state: 'done' });
       setConnectReady(true);
       if (live) toast('Live sync active', 'ok');
     } finally {
+      releaseConnectHold();
       connectingRef.current = false;
       setConnectRunning(false);
     }
@@ -1104,7 +1132,7 @@ export default function App() {
     if (!identity) return;
     let stop = false;
     const tick = async () => {
-      if (backingUpRef.current) return; // never interleave with a bulk transfer
+      if (backingUpRef.current || connectingRef.current || link.isHeld) return; // never interleave with a bulk transfer or a wire-owning operation
       try {
         const reply = await requestReply(link, req.modeState(identity.channel), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 1200);
         if (!stop) {
@@ -1123,11 +1151,53 @@ export default function App() {
     return () => { stop = true; clearInterval(t); };
   }, [identity, link]);
 
+  // hot-plug: react to the synth vanishing/returning on the USB bus. On loss we keep
+  // the editor and its dirty state (local editing continues) but stop everything that
+  // would transmit; the dead ports make the next connect() re-open fresh ones.
+  useEffect(() => {
+    return link.onPortState((ev) => {
+      if (ev.kind === 'disconnected') {
+        if (disconnectedRef.current) return; // input+output fire together — handle the episode once
+        disconnectedRef.current = true;
+        backupAbortRef.current?.abort();
+        if (pcTimerRef.current) { clearTimeout(pcTimerRef.current); pcTimerRef.current = null; }
+        if (arp6dTimerRef.current) { clearTimeout(arp6dTimerRef.current); arp6dTimerRef.current = null; }
+        arp6dQueueRef.current.clear();
+        syncUnsubRef.current?.();
+        syncUnsubRef.current = null;
+        setIdentity(null);
+        setLiveSync(false);
+        setModeState(null);
+        setLivePatch(null, null);
+        setConnectReady(false);
+        setDisconnected(true);
+        setConnectError({
+          step: 'ports',
+          title: 'Synth disconnected',
+          hint: 'Plug it back in, power it on, then press Retry — your local edits stay in the editor.',
+        });
+        toast(`${ev.name} disconnected — your edits are kept locally`, 'warn');
+        say(`${ev.port} port ${ev.name} disconnected`, 'info');
+      } else {
+        if (!disconnectedRef.current) return; // input+output fire together — handle the episode once
+        disconnectedRef.current = false;
+        toast('Synth is back — press Retry to reconnect', 'info');
+        say(`${ev.port} port ${ev.name} reconnected`, 'ok');
+        if (getPrefs().autoConnect && !editorRef.current?.dirty && !demoActive && !connectingRef.current && disconnected) {
+          void connect();
+        }
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link, demoActive, disconnected]);
+
   const deviceMode = modeState ? modeLabel(modeFromState(modeState)) : undefined;
   const identityText = identity ? `${identity.model} · fw ${identity.version} · ch ${identity.channel + 1}` : undefined;
   const headerStatus: HeaderStatus = connectRunning
     ? 'connecting'
-    : connectError
+    : disconnected
+      ? 'disconnected'
+      : connectError
       ? 'error'
       : liveSync
         ? 'live'

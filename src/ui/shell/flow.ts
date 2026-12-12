@@ -39,3 +39,16 @@ export function createToastDeduper(now: () => number): (text: string) => boolean
     return true;
   };
 }
+
+/** Latest-wins token: a later begin() invalidates every earlier token. */
+export function createLatestGuard(): { begin(): { isCurrent(): boolean } } {
+  let serial = 0;
+  return {
+    begin() {
+      const mine = ++serial;
+      return {
+        isCurrent: () => mine === serial,
+      };
+    },
+  };
+}
