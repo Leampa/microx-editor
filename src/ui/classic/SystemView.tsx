@@ -264,6 +264,7 @@ export default function SystemView({ system, globalPatch, multi, library, onExit
           ))}
         </div>
         <div style={{ textAlign: 'center', opacity: 0.75, fontWeight: 400, fontSize: '0.85em' }}>view-only — nothing here edits or transmits</div>
+        {system === 'global' && <div style={{ textAlign: 'center', opacity: 0.6, fontSize: '0.8em' }}>essential global settings can be edited in Modern → Global</div>}
       </>
     );
   } else if (system === 'global') {

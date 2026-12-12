@@ -5,6 +5,8 @@ import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
 import { patchName, patchesEqual, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
+import { writeGlobal, writeGlobalBytes, type GlobalWriteResult } from './midi/globalWrite';
+import type { GlobalEditKey } from './core/globalEdit';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync, parseParamChange } from './midi/sync';
 import {
@@ -71,6 +73,7 @@ export default function App() {
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
   const [globalData, setGlobalData] = useState<{ patch: Patch; source: 'synth'; at: number } | null>(null);
+  const [lastGlobalPrevious, setLastGlobalPrevious] = useState<{ bytes: Uint8Array; at: number } | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
   const [livePatchName, setLivePatchName] = useState<string | null>(null);
   const [activeCombi, setActiveCombi] = useState<Patch | null>(null);
@@ -853,6 +856,50 @@ export default function App() {
     }
   };
 
+  /**
+   * Guarded persistent GLOBAL write. The baseline is exactly the bytes the UI
+   * displayed; a pre-write backup of the fresh synth memory is downloaded
+   * inside the wire-hold, right before the single write is sent.
+   */
+  const writeGlobalEdits = async (edits: Partial<Record<GlobalEditKey, number>>, baseline: Uint8Array): Promise<GlobalWriteResult> => {
+    if (!identity) return { status: 'rejected', reason: 'Not connected.' };
+    const result = await writeGlobal(link, identity.channel, baseline, edits, {
+      backingUp: backingUpRef.current,
+      onBeforeWrite: (freshMessage) => {
+        try {
+          const blob = new Blob([freshMessage.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+          downloadBlob(blob, `patch7a-global-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.syx`);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    });
+    if (result.status === 'written') {
+      setLastGlobalPrevious({ bytes: result.previous, at: Date.now() });
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.readback }, source: 'synth', at: Date.now() });
+      say('RX global dump: write verified — Global module updated', 'ok');
+    } else if (result.status === 'changed-on-synth') {
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.fresh }, source: 'synth', at: Date.now() });
+    }
+    return result;
+  };
+
+  /** restores the pre-write memory captured by the last write in this session */
+  const restoreGlobalMemory = async (): Promise<GlobalWriteResult> => {
+    if (!identity || !lastGlobalPrevious) return { status: 'rejected', reason: 'Nothing to restore.' };
+    const current = globalData?.patch.data ?? lastGlobalPrevious.bytes;
+    const result = await writeGlobalBytes(link, identity.channel, current, lastGlobalPrevious.bytes, {
+      backingUp: backingUpRef.current,
+    });
+    if (result.status === 'written') {
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.readback }, source: 'synth', at: Date.now() });
+      setLastGlobalPrevious(null);
+      say('RX global dump: previous settings restored and verified', 'ok');
+    }
+    return result;
+  };
+
   /* ------------------------------------------------------------------ */
   /* connection pipeline — drives the stepper in ConnectionPanel         */
   /* ------------------------------------------------------------------ */
@@ -1303,6 +1350,13 @@ export default function App() {
           globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
           globalSource={globalData ? `synth (read ${new Date(globalData.at).toLocaleTimeString()})` : backupLib.library?.patches.some((p) => p.kind === 'global') ? 'backup file' : null}
           onReadGlobal={identity ? () => void readGlobalFromSynth() : undefined}
+          globalWrite={{
+            canWrite: !!identity && !demoActive && !backingUp,
+            write: writeGlobalEdits,
+            restore: restoreGlobalMemory,
+            hasPrevious: !!lastGlobalPrevious,
+            previousAt: lastGlobalPrevious?.at ?? null,
+          }}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
           combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
           onCombiModeChange={combiModeChange}
