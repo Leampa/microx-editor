@@ -34,7 +34,7 @@ if (double) {
 const drums = programs.find((p) => oscillatorMode(p.data) === 2);
 if (drums) {
   const av = programAvailability(drums.data);
-  ok(av.osc2 && av.filter2 && av.amp2, 'Drums program: chain kept available (unverified on hardware)');
+  ok(av.osc2 && !av.filter2 && av.amp2, 'Drums program: Filter 2 ghosted (hardware-verified), osc2/amp2 stay available');
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nall availability checks passed');

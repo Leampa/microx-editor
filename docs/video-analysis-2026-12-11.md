@@ -22,8 +22,16 @@ parameters can only be written by sending a whole GLOBAL dump, and the synth rej
 Whether a received global dump stays in RAM until the panel's Write Global is **not verified** — it must be tested on hardware before any
 global write path ships.
 
-Realtime panel state that the dump does not contain (FX SW off flags, MIDI filter) cannot be detected by the web app; panel changes might
-emit messages worth capturing (to verify on hardware).
+Realtime panel state that the dump does not contain (FX SW off flags, MIDI filter) cannot be detected by the web app.
+**Hardware-verified 2026-12-12 (mint unit):** toggling all three FX SW checkboxes (IFX/MFX1/MFX2 Off) from the panel
+leaves the global dump byte-identical and emits no MIDI traffic of any kind — and TABLE 4 exhaustively lists offsets
+0–849 with no FX SW field, so FX SW is invisible over MIDI in every direction (no read, no write, no notification).
+
+Panel program changes (same session): the unit emits NO channel Program Change when the dial/buttons swap programs;
+instead it spontaneously transmits the CURRENT PROGRAM DUMP (func 0x40) for each newly selected program. A single
+mode-state request elicits exactly one func-42 reply (no piggybacked dump), so the func-40 stream is genuinely
+panel-driven. The app must treat unsolicited func-40 as the panel program-change signal — the 0xC0 listener never
+fires on real hardware.
 
 ## 2. MULTI (pages 0–9)
 
@@ -77,3 +85,27 @@ so editing is offered only under strict safeguards:
 - **UI**: editing is opt-in per session, with an always-visible persistence
   warning and a review modal listing every change before the explicit
   "Write to synth (persistent)" confirm.
+
+## 2026-12-12 — drums mode + FX SW closure (VID_20261212_221138, mint unit)
+
+**FX SW — closed, invisible by MIDI in both directions.** Controlled experiment on the mint
+unit: IFX/MFX1/MFX2 Off inverted (all three) → global dump byte-identical, nothing emitted
+on the wire while toggling. TABLE 4 has no FX SW field. The app cannot know effects are
+globally bypassed; the Global view documents this. Editing effects with FX SW off is
+harmless — the edit lands in the patch, it just does not sound.
+
+**Drums mode page menu — verified.** PROG page menu of a Drums program ("STANDARD KIT",
+bank g(d), oscillator mode Drums confirmed in Ed-Basic): **Filter 2 is ghosted** (same
+hatched rendering as Single mode). The amp entry is merged into a single "Amp 1/2" page —
+amp editing stays available. No Osc entry exists in the page menu at all, so Oscillator 2
+has no hardware evidence either way and stays available in the app. Implemented in
+`src/core/availability.ts`; Modern disables the Filter 2 module with the reason, Classic
+ghosts the Filter2 page menu entry.
+
+**Spontaneous func-0x40 program-change reports — confirmed.** Panel program changes in
+PROG PLAY emit NO channel PC (channel capture empty across the session); instead the unit
+spontaneously dumps the edit buffer (func 0x40) once per dial selection. Piggyback on the
+mode poll ruled out: a lone mode-state probe in PROG PLAY yields exactly one func-42 reply,
+no accompanying 0x40. Wire format matches the solicited dump (7-bit encoding — the name
+reads as ASCII right after a 00 bitmap byte). The unit also emits a 7-byte func-0x4e
+(ModeChange) message when the mode changes — visible in passive captures.

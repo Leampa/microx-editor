@@ -472,15 +472,17 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
 
   const page: ClassicPage = pageByIndex(pageIndex);
   const tab = tabById(page, tabMemory[page.id]);
-  // hardware-ghosting mirror: in Single the OSC2 chain is unused (video evidence B051)
-  const osc2Used = programAvailability(editor.data).osc2;
+  // hardware-ghosting mirror: in Single the OSC2 chain is unused; in Drums the panel
+  // ghosts Filter 2 only (video evidence B051 + STANDARD KIT drums capture)
+  const chainAvail = programAvailability(editor.data);
+  const osc2Used = chainAvail.osc2;
   /** tabs whose groups only cover OSCILLATOR 2 sections — ghosted in Single like the panel does */
   const tabIsOsc2Only = (t: ClassicTab): boolean => {
     const sections = (t.groups ?? []).flatMap((g) => (g.rules ?? []).map((r) => r.section));
     return sections.length > 0 && sections.every((sec) => sec.startsWith('OSCILLATOR 2'));
   };
   const filter2Page = page.menuLabel === 'Filter2';
-  const ghostedHere = !osc2Used && (filter2Page || tabIsOsc2Only(tab));
+  const ghostedHere = (!chainAvail.filter2 && filter2Page) || (!osc2Used && tabIsOsc2Only(tab));
 
   // the render model depends on patch data (an effect-type switch swaps the fx parameter list)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -544,7 +546,7 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
 
   let body: ReactNode;
   if (menuOpen) {
-    body = <PageMenu current={pageIndex} onPick={gotoPage} ghostedPages={osc2Used ? undefined : new Set(PROG_PAGES.filter((pp) => pp.menuLabel === 'Filter2').map((pp) => pp.id))} />;
+    body = <PageMenu current={pageIndex} onPick={gotoPage} ghostedPages={chainAvail.filter2 ? undefined : new Set(PROG_PAGES.filter((pp) => pp.menuLabel === 'Filter2').map((pp) => pp.id))} />;
   } else if (tab.pseudo === 'program') {
     body = <PseudoProgram editor={editor} patchLabel={patchLabel} group={model} cursor={clampedCursor} onSelect={setCursor} />;
   } else if (tab.pseudo === 'pedit') {

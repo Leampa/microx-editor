@@ -5,8 +5,11 @@
  * Filter 2 when COMMON PARAMETERS › OSCILLATOR MODE is Single. The OSC2 bytes still exist
  * in the dump (a copy of OSC1) but are unused.
  *
- * DRUMS_MODE_AVAILABILITY_UNVERIFIED: what the panel ghosts in Drums mode has not been
- * captured on hardware yet — until then Drums keeps the full chain available.
+ * DRUMS MODE (hardware-verified 2026-12-12, video VID_20261212_221138, "STANDARD KIT"
+ * bank g(d)): the panel page menu ghosts Filter 2 in Drums mode too. The amp entry is
+ * merged into a single "Amp 1/2" page — the hardware keeps amp editing available, so
+ * the app does too. No osc entry exists in the page menu at all, so Oscillator 2
+ * availability has no hardware evidence either way and stays available.
  */
 import { SPEC, isParam } from './spec';
 import { getRaw } from './fields';
@@ -32,6 +35,9 @@ export function programAvailability(data: Uint8Array): ChainAvailability {
     const reason = 'Oscillator Mode is Single — OSC 2 is not used';
     return { osc2: false, filter2: false, amp2: false, reasons: { osc2: reason, filter2: reason, amp2: reason } };
   }
-  // Double (1): full chain. Drums (2): kept available — see file header note.
+  if (mode === 2) {
+    const reason = 'Oscillator Mode is Drums — Filter 2 is ghosted on the panel (hardware-verified)';
+    return { osc2: true, filter2: false, amp2: true, reasons: { osc2: null, filter2: reason, amp2: null } };
+  }
   return { osc2: true, filter2: true, amp2: true, reasons: { osc2: null, filter2: null, amp2: null } };
 }
