@@ -190,7 +190,24 @@ export function chainBlockPattern(song: SeqSong, block: SeqChainBlock): SeqPatte
   return mergeLanes(song, block.lanes);
 }
 
-/** normalize a song: loop shape + every lane's events inside it */
+/** Lane events are valid through the sequencer's maximum length even when the current
+ *  loop is shorter. Unlike normalizePattern, this deliberately preserves notes beyond
+ *  the active length: shrinking 64→32 must hide steps 32+, not destroy them, because
+ *  number-input editing passes through intermediate values and users often revert. */
+function normalizeLaneEvents(raw: SeqPattern['events']): SeqLane['events'] {
+  const events: SeqLane['events'] = {};
+  for (const [k, list] of Object.entries(raw ?? {})) {
+    const step = Number(k);
+    if (!Number.isInteger(step) || step < 0 || step >= SEQ_LIMITS.maxSteps) continue;
+    const notes = list
+      .filter((n) => n.note >= 0 && n.note <= 127 && n.velocity >= 1 && n.velocity <= 127 && n.gate > 0)
+      .map((n) => ({ ...n }));
+    if (notes.length) events[step] = notes;
+  }
+  return events;
+}
+
+/** normalize a song: loop shape + every lane's events inside the maximum editable range */
 export function normalizeSong(song: SeqSong): SeqSong {
   const length = Math.min(Math.max(Math.round(song.length) || 16, 1), SEQ_LIMITS.maxSteps);
   const stepsPerBeat = [1, 2, 4, 8].includes(song.stepsPerBeat) ? song.stepsPerBeat : 4;
@@ -208,7 +225,7 @@ export function normalizeSong(song: SeqSong): SeqSong {
     .map((l, i) => {
       const lane: SeqLane = {
         name: typeof l?.name === 'string' && l.name ? l.name : LANE_NAMES[i] ?? `L${i + 1}`,
-        events: normalizePattern({ length, stepsPerBeat, events: (l?.events as SeqPattern['events']) ?? {} }).events,
+        events: normalizeLaneEvents((l?.events as SeqPattern['events']) ?? {}),
       };
       if (l?.muted) lane.muted = true;
       if (l?.solo) lane.solo = true;

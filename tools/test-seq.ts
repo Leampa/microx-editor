@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, chainBlockPattern, chainStagePosition, type SeqPattern, type SeqSong } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, normalizeSong, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, chainBlockPattern, chainStagePosition, type SeqPattern, type SeqSong } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -195,6 +195,24 @@ function tickAdvance(host: ReturnType<typeof fakeHost>, eng: SeqEngine, ms: numb
   check('roundtrip preserves events', round?.events[3]?.[0]?.note === 60 && round.events[3]![0]!.gate === 1.5);
   check('normalize drops out-of-range steps', normalizePattern({ length: 4, stepsPerBeat: 4, events: { 9: [{ note: 60, velocity: 100, gate: 1 }] } }).events[9] === undefined);
   check('garbage json → null', parsePattern('{broken') === null);
+}
+
+console.log('song length editing');
+{
+  let song = emptySong(64, 4);
+  song = { ...song, lanes: [{ ...song.lanes[0]!, events: {
+    20: [{ note: 60, velocity: 100, gate: 1 }],
+    40: [{ note: 64, velocity: 90, gate: 1 }],
+  } }] };
+  const shrunk = normalizeSong({ ...song, length: 32 });
+  check('shrinking keeps visible events', shrunk.lanes[0]!.events[20]?.[0]?.note === 60);
+  check('shrinking preserves hidden events beyond the loop end', shrunk.lanes[0]!.events[40]?.[0]?.note === 64);
+  const reextended = normalizeSong({ ...shrunk, length: 64 });
+  check('re-extending restores preserved events', reextended.lanes[0]!.events[40]?.[0]?.note === 64);
+  const roundtrip = parseSong(serializeSong(shrunk));
+  check('song files roundtrip hidden preserved events', roundtrip?.lanes[0]?.events[40]?.[0]?.note === 64);
+  const tooFar = normalizeSong({ ...song, lanes: [{ ...song.lanes[0]!, events: { 70: [{ note: 60, velocity: 100, gate: 1 }] } }] });
+  check('events beyond the 64-step editable maximum are still dropped', tooFar.lanes[0]!.events[70] === undefined);
 }
 
 // ---- recorder: durations, chords, loop wrap, finalize -----------------------------------------
