@@ -372,6 +372,10 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   /* ---- lane operations ---- */
   const lane = song.lanes[activeLane] ?? song.lanes[0]!;
   const pattern = lanePattern(song, lane);
+  const hiddenNoteCount = song.lanes.reduce((acc, l) => acc + Object.entries(l.events).reduce((n, [step, list]) => (
+    Number(step) >= song.length ? n + list.length : n
+  ), 0), 0);
+
   const laneIdx = Math.min(activeLane, song.lanes.length - 1);
 
   const setLane = (idx: number, patch: Partial<SeqLane>) => {
@@ -672,6 +676,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             const length = Math.min(Math.max(Number(e.target.value) || 16, 1), 64);
             setSongState((prev) => normalizeSong({ ...prev, length }));
           }} />
+          {hiddenNoteCount > 0 && <span className="seq-val" title={`${hiddenNoteCount} note${hiddenNoteCount === 1 ? ' is' : 's are'} preserved beyond the current loop end — raise steps to recover them`}>+{hiddenNoteCount} hidden</span>}
         </label>
         <label className="seq-ctl">swing
           <input type="range" min={0} max={75} value={swing} onChange={(e) => setSwing(Number(e.target.value))} />
