@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { PatchEditor } from '../../core/editor';
 import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { Knob } from '../design/Knob';
-import { InfoButton } from '../system/controls';
+import { InfoButton } from '../design/InfoButton';
 
 export const PERF_RESET: Record<number, number> = {
   70: 64, 71: 64, 72: 64, 73: 64, 74: 127, 75: 64, 76: 64, 77: 64, 78: 64, 79: 64,

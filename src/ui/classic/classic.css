@@ -283,7 +283,6 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   padding: 0 0.2em;
   box-shadow: 0 0 5px var(--lcd-glow, rgba(255, 190, 90, 0.45));
 }
-.classic-funit { opacity: 0.75; font-weight: 400; font-size: 0.9em; }
 .classic-readonly-note {
   opacity: 0.7;
   font-weight: 400;
@@ -408,7 +407,6 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   box-shadow: 0 0 7px var(--lcd-glow, rgba(255, 190, 90, 0.45));
 }
 .classic-menu-item:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96); outline-offset: -2px; }
-.classic-menu-item .classic-menu-idx { opacity: 0.75; margin-right: 0.5em; font-weight: 400; }
 
 /* --- hardware-style panel strip below the LCD ------------------------------------------- */
 

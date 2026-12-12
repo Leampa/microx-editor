@@ -169,13 +169,6 @@
   color: var(--mx-text);
 }
 
-/* Themed container base — put on the app shell or any themed island. */
-.mx-app {
-  background: var(--mx-bg);
-  color: var(--mx-text);
-  font: var(--mx-font);
-}
-
 /* Generic panel surface. */
 .mx-panel {
   background: var(--mx-panel);
@@ -193,22 +186,6 @@
   border-radius: var(--mx-radius-sm);
   padding: 4px;
 }
-.mx-lcd-screen {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 28%),
-    var(--mx-lcd-bg);
-  color: var(--mx-lcd-ink);
-  font-family: var(--mx-lcd-font);
-  font-size: 13px;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  border-radius: calc(var(--mx-radius-sm) - 2px);
-  padding: 6px 10px;
-  text-shadow: 0 0 6px color-mix(in srgb, var(--mx-lcd-ink) 55%, transparent);
-}
-.mx-lcd-screen .mx-lcd-hl { color: var(--mx-lcd-hl); }
-.mx-lcd-screen .mx-lcd-dim { color: var(--mx-lcd-dim); text-shadow: none; }
 
 /* Small text helpers. */
 .mx-dim { color: var(--mx-dim); }
-.mx-accent-text { color: var(--mx-accent-text); }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Knob } from '../design/Knob';
 import { PatchEditor } from '../../core/editor';
@@ -6,10 +6,12 @@ import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
 import type { Patch } from '../../core/model';
 import { Fn, Mode, parseDump, splitSyx } from '../../core/sysex';
-import { ModuleGrid, type ModuleDef } from '../system/ModuleGrid';
-import { InfoButton } from '../system/controls';
+import { ModuleGrid, type ModuleDef } from '../design/ModuleGrid';
+import { InfoButton } from '../design/InfoButton';
 import Librarian from '../Librarian';
-import ArpPatternViewer from '../arp/ArpPatternViewer';
+
+const ArpPatternViewer = lazy(() => import('../arp/ArpPatternViewer'));
+
 import { arpFromPatch, arpProgramValueFromUserIndex, arpProgramValueLabel, arpUserIndexFromProgramValue, diffArpPatterns, type ArpParamUpdate } from '../../core/arp';
 import { FxSuite, SpecModule, useEditorVersion } from './fields';
 import PerfCcRail from './PerfCcRail';
@@ -19,7 +21,7 @@ import { StepSequencer } from '../seq/StepSequencer';
 import CombiModule from './CombiModule';
 import { combiTimbres, timbreEffectiveChannel, type CombiArpGroup } from '../../core/combi';
 import { getRaw } from '../../core/fields';
-import { drumKitName, drumKitRows } from '../../core/drumkits';
+import { useDrumKits } from './useDrumKits';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
@@ -275,13 +277,14 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const drumKitNo = editor && editor.patch.kind === 'program' && oscModeField && hiSampleField && editor.getField(oscModeField) === 2
     ? editor.getField(hiSampleField)
     : null;
+  const drumKits = useDrumKits();
   // memoized: a fresh object every render would invalidate SeqGrid's row map and
   // reset its scroll position on every repaint
   const seqDrumKit = useMemo(
-    () => (drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
-      ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
+    () => (drumKits && drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
+      ? { name: drumKits.drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKits.drumKitRows(drumKitNo) }
       : null),
-    [drumKitNo],
+    [drumKitNo, drumKits],
   );
 
   // Per-lane drum maps in COMBI mode: lane channel → timbre → its program →
@@ -292,9 +295,9 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const combiTimbs = useMemo(() => (props.combi ? combiTimbres(props.combi.data) : null), [props.combi]);
   const libraryPrograms = useMemo(() => library?.patches.filter((p) => p.kind === 'program' && p.index != null) ?? [], [library]);
   const combiLaneKits = useMemo(() => {
-    if (!combiTimbs || !oscModeField || !hiSampleField) return null;
+    if (!combiTimbs || !oscModeField || !hiSampleField || !drumKits) return null;
     const globalCh = props.seqChannel ?? 0;
-    const kits = new Map<number, { name: string; rows: ReturnType<typeof drumKitRows> }>();
+    const kits = new Map<number, { name: string; rows: ReturnType<NonNullable<typeof drumKits>['drumKitRows']> }>();
     for (const t of combiTimbs) {
       if (t.status === 1 || t.programBank > 4) continue; // Off timbre / G-g(d) programs aren't in the backup
       const ch = timbreEffectiveChannel(t, globalCh);
@@ -302,10 +305,10 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       const prog = libraryPrograms.find((p) => p.index === t.programBank * 128 + t.programNo);
       if (!prog || getRaw(prog.data, oscModeField) !== 2) continue;
       const kit = getRaw(prog.data, hiSampleField);
-      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) });
+      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKits.drumKitName(kit) ?? `kit ${kit}`, rows: drumKits.drumKitRows(kit) });
     }
     return kits;
-  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField]);
+  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField, drumKits]);
   const drumKitForLane = useCallback(
     (lane: { ch?: number }) => {
       if (!combiLaneKits) return seqDrumKit;
@@ -577,6 +580,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               <span className="dim">user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM</span>
             )}
           </div>
+          <Suspense fallback={<p className="dim">loading arp grid…</p>}>
           <ArpPatternViewer
             patch={arpPatch}
             onPatchChange={setArpPatch}
@@ -602,6 +606,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               viewedPatternLabel: `U${String(arpPatch.index ?? 0).padStart(3, '0')}`,
             }}
           />
+          </Suspense>
         </div>
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },

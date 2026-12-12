@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { InfoButton } from '../system/controls';
+import { InfoButton } from '../design/InfoButton';
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const label = (n: number) => `${NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
