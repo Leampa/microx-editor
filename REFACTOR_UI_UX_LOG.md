@@ -831,3 +831,18 @@ trigger handlers in tests; dispatch mouseover instead.
 
 **Open decisions:** keep or drop untracked tools/hgw-page.js + tools/hw-global-write.mjs
 (hardware harnesses — recommend keeping). Deploy still out of scope, nothing pushed.
+
+**func-40 late-night addendum (same session, final captures):**
+- Decisive passive capture: ONE full 515-byte func-0x40 dump per dial click, each
+  f7-terminated, seconds apart. No continuous re-emission — debounce starvation ruled out.
+  Also: some GM kits span 8 dial positions with the same kit name (user report — the
+  number changes, the kit does not).
+- The mirror failure is therefore inside the app handling. Suspect found: the monitor
+  closure is registered in `openPorts` (src/App.tsx:175) and captures the React state
+  `identity` — if ports open before `setIdentity`, the closure sees `null` forever
+  (mirror still should swap the editor though — so this alone does not explain the
+  missing mirror; the diagnostic logging will discriminate).
+- The session log renders in Settings › Device/MIDI (prop `log`, src/App.tsx:1520) —
+  harness extraction must click that tab before scraping.
+- Uncommitted WIP (intentional, pending hardware verification): src/App.tsx,
+  src/midi/link.ts, tools/test-global-write.ts — func-40 mirror + diagnostics.
