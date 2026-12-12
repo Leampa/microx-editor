@@ -70,6 +70,7 @@ export default function App() {
   const [outId, setOutId] = useState('');
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
+  const [globalData, setGlobalData] = useState<{ patch: Patch; source: 'synth'; at: number } | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
   const [livePatchName, setLivePatchName] = useState<string | null>(null);
   const [activeCombi, setActiveCombi] = useState<Patch | null>(null);
@@ -828,6 +829,30 @@ export default function App() {
     downloadBlob(blob, `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`);
   };
 
+  /** Read-only GLOBAL dump request — works in any panel mode; never writes anything. */
+  const readGlobalFromSynth = async (): Promise<boolean> => {
+    if (!identity) return false;
+    const release = link.hold();
+    try {
+      const reply = await requestReply(
+        link,
+        req.global(identity.channel),
+        (m) => m.length > 5 && m[4] === Fn.GlobalDump,
+        3000,
+        { retries: 1, retryDelayMs: 400 },
+      );
+      const dump = parseDump(reply);
+      setGlobalData({ patch: { kind: 'global', index: null, data: dump.data }, source: 'synth', at: Date.now() });
+      say(`RX global dump: ${dump.data.length} bytes — Global module updated`, 'ok');
+      return true;
+    } catch (e) {
+      say(`global dump read failed: ${(e as Error).message}`, 'err');
+      return false;
+    } finally {
+      release();
+    }
+  };
+
   /* ------------------------------------------------------------------ */
   /* connection pipeline — drives the stepper in ConnectionPanel         */
   /* ------------------------------------------------------------------ */
@@ -1275,6 +1300,9 @@ export default function App() {
           connected={!!identity}
           deviceMode={deviceMode}
           combi={activeCombi}
+          globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
+          globalSource={globalData ? `synth (read ${new Date(globalData.at).toLocaleTimeString()})` : backupLib.library?.patches.some((p) => p.kind === 'global') ? 'backup file' : null}
+          onReadGlobal={identity ? () => void readGlobalFromSynth() : undefined}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
           combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
           onCombiModeChange={combiModeChange}
@@ -1306,7 +1334,13 @@ export default function App() {
             <section className="sys-modulecard bottomcard"><h3>Classic LCD crashed</h3><p className="dim">{error.message}</p><button type="button" onClick={retry}>Retry</button></section>
           )}>
             <Suspense fallback={<section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">loading…</p></section>}>
-              <ClassicMode editor={editor} onRefresh={refreshEditor} />
+              <ClassicMode
+                editor={editor}
+                onRefresh={refreshEditor}
+                globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
+                multiPatch={backupLib.library?.patches.find((p) => p.kind === 'multi' && p.index != null) ?? null}
+                library={backupLib.library}
+              />
             </Suspense>
           </ErrorBoundary>
         ) : (

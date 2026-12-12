@@ -465,3 +465,41 @@
     position: static;
   }
 }
+/* --- patch-aware disabled OSC2 chain + view-only Global/Multi modules (Lote H) --- */
+.chain-disabled-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 7px 10px; margin-bottom: 8px;
+  border: 1px dashed color-mix(in srgb, var(--mx-dim) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mx-panel-2, var(--mx-panel)) 60%, transparent);
+}
+.chain-disabled-badge {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 2px 6px; border-radius: 4px;
+  color: var(--mx-dim); border: 1px solid color-mix(in srgb, var(--mx-dim) 60%, transparent);
+}
+.chain-disabled-text { color: var(--mx-dim); font-size: 11px; flex: 1 1 200px; }
+.chain-enable { min-height: 24px; }
+.chain-disabled [inert] { opacity: 0.45; filter: saturate(0.55); }
+@media (prefers-reduced-motion: reduce) {
+  .chain-disabled [inert] { filter: none; }
+}
+
+.gv-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.gv-viewonly {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 3px 8px; border-radius: 4px;
+  color: var(--mx-dim); border: 1px solid color-mix(in srgb, var(--mx-dim) 50%, transparent);
+}
+.gv-source, .gv-stale { font-size: 11px; }
+.gv-grid { display: grid; gap: 6px 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.gv-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dotted color-mix(in srgb, var(--mx-dim) 25%, transparent); font-size: 12px; }
+.gv-label { color: var(--mx-dim); }
+.gv-value { text-align: right; }
+.gv-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.gv-cats ol { margin: 4px 0 0; padding-left: 22px; font-size: 12px; columns: 2; }
+.gv-cathead { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.multi-head { display: flex; gap: 12px; align-items: baseline; margin-bottom: 6px; }
+.multi-name { font-weight: 600; }
+.multi-table td, .multi-table th { white-space: nowrap; }

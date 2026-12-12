@@ -643,3 +643,27 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 @media (max-width: 380px) {
   .classic-dial-param { display: none; }
 }
+/* hardware-style ghosting for unavailable OSC2-chain entries + system views (Lote H) */
+.classic-menu-item.ghosted {
+  opacity: 0.38;
+  border-style: dashed;
+  text-decoration: none;
+}
+.classic-ghosted {
+  opacity: 0.45;
+}
+.classic-ghosted input, .classic-ghosted select, .classic-ghosted button {
+  pointer-events: none;
+}
+.classic-ghost-note {
+  margin-bottom: 4px;
+}
+.classic-viewonly-tag {
+  font-size: 0.72em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  opacity: 0.85;
+}
