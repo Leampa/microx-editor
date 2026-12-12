@@ -87,6 +87,13 @@ export interface ModernWorkspaceProps {
   globalSource?: string | null;
   /** read-only GLOBAL dump request — present only when connected */
   onReadGlobal?: () => void;
+  globalWrite?: {
+    canWrite: boolean;
+    write: (edits: Partial<Record<import('../../core/globalEdit').GlobalEditKey, number>>, baseline: Uint8Array) => Promise<import('../../midi/globalWrite').GlobalWriteResult>;
+    restore: () => Promise<import('../../midi/globalWrite').GlobalWriteResult>;
+    hasPrevious: boolean;
+    previousAt: number | null;
+  };
   /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
   combiLive?: boolean;
   /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
@@ -468,7 +475,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'global', title: 'Global', subtitle: props.globalSource ?? 'no data', narrow: false,
       info: 'Read-only view of the GLOBAL dump: master tune, transpose, velocity curve, foot controller assigns, auto-arp, user scales and category names. GLOBAL has no PARAMETER CHANGE in the MIDI protocol — editing requires a whole-dump write that is not yet hardware-verified, so nothing here transmits.',
-      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} />,
+      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} write={props.globalWrite} demo={props.demoMode} />,
     },
     {
       id: 'multi', title: 'Multi', subtitle: 'view-only', narrow: false, defaultHidden: false,

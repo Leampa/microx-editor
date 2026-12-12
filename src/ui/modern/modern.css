@@ -503,3 +503,40 @@
 .multi-head { display: flex; gap: 12px; align-items: baseline; margin-bottom: 6px; }
 .multi-name { font-weight: 600; }
 .multi-table td, .multi-table th { white-space: nowrap; }
+
+/* global editing (Lote I) */
+.gv-edittoggle.active { border-color: var(--mx-accent, #e8607a); color: var(--mx-accent, #e8607a); }
+.gv-persistnotice {
+  margin: 8px 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, #e8a060 60%, transparent);
+  border-radius: 6px; background: color-mix(in srgb, #e8a060 12%, transparent);
+  color: #e8c9a0; font-size: 13px; line-height: 1.45;
+}
+.gv-row.gv-dirty .gv-label { color: var(--mx-accent, #e8607a); }
+.gv-draft-dot { color: #e8a060; }
+.gv-row input[type="number"], .gv-row select {
+  background: var(--mx-surface-inset, #17181d); color: inherit; border: 1px solid var(--mx-line, #2a2c33);
+  border-radius: 4px; padding: 3px 6px; font: inherit; max-width: 100%;
+}
+.gv-writebar { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.gv-reviewbtn { font-weight: 600; }
+.gv-modalbackdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.gv-modal {
+  background: var(--mx-surface, #1d1e24); border: 1px solid var(--mx-line, #2a2c33); border-radius: 10px;
+  padding: 16px 18px; max-width: 460px; width: 100%; max-height: 85vh; overflow: auto;
+}
+.gv-modal h3 { margin: 0 0 8px; font-size: 15px; }
+.gv-modalwarn {
+  border: 1px solid color-mix(in srgb, #e8a060 60%, transparent); border-radius: 6px;
+  background: color-mix(in srgb, #e8a060 12%, transparent); color: #e8c9a0;
+  padding: 8px 10px; font-size: 13px; line-height: 1.45;
+}
+.gv-difflist { margin: 10px 0; padding-left: 20px; font-size: 13.5px; line-height: 1.7; }
+.gv-modalactions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.gv-confirmbtn {
+  background: color-mix(in srgb, #e8a060 22%, transparent);
+  border: 1px solid color-mix(in srgb, #e8a060 70%, transparent); color: #f0d3ae; font-weight: 600;
+  border-radius: 6px; padding: 6px 12px;
+}

@@ -56,3 +56,22 @@ Unverified: what the panel ghosts in `Drums` mode (to be captured on hardware).
   So a global dump write is a persistent write, not a RAM-only edit; it breaks the "never writes flash" guarantee.
 - The original global dump was restored byte-identically afterwards (saved at `~/microX-lab/global-deadscreen-unit-2026-12-11.hex`).
 - Consequence: Global stays view-only in the app unless the user explicitly opts into a clearly labelled persistent write.
+
+### 4.x Guarded GLOBAL editing (implemented)
+
+The GLOBAL dump write is persistent (survives power cycles — hardware-verified),
+so editing is offered only under strict safeguards:
+
+- **Whitelist**: Master Tune, Key Transpose, Velocity Curve, Foot SW/Damper polarity,
+  Prog/Combi Auto Arp, Octave Keys, Foot SW/Pedal Assign (src/core/globalEdit.ts).
+  Everything else — Convert Position, Multi Mode, reserved bytes, user scales,
+  category names — stays view-only; `applyGlobalEdits` copies the freshly read
+  memory verbatim and touches only whitelisted bytes/bits.
+- **Protocol** (src/midi/globalWrite.ts): wire-hold → fresh read → abort if the
+  synth memory differs in any byte from what the user reviewed ('changed-on-synth')
+  → pre-write backup download → single write, never retried → ACK/NAK check →
+  byte-for-byte verify readback → one automatic restore of the pre-write memory
+  on verification failure.
+- **UI**: editing is opt-in per session, with an always-visible persistence
+  warning and a review modal listing every change before the explicit
+  "Write to synth (persistent)" confirm.
