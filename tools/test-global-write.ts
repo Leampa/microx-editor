@@ -69,6 +69,7 @@ class FakeGlobalLink {
   }
   get isHeld() { return this.holds > 0; }
   lastRequestAt = 0;
+  readonly lastRequestAtByFn = new Map<number, number>();
 }
 const asLink = (fake: FakeGlobalLink) => fake as unknown as MidiLink;
 const writes51 = (fake: FakeGlobalLink) =>

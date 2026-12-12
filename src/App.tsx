@@ -71,7 +71,10 @@ export default function App() {
   const [inId, setInId] = useState('');
   const [outId, setOutId] = useState('');
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
+  const identityRef = useRef<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
+  const programRef = useRef<Patch | null>(null);
+  const panelMirrorEditorRef = useRef(false);
   const [globalData, setGlobalData] = useState<{ patch: Patch; source: 'synth'; at: number } | null>(null);
   const [lastGlobalPrevious, setLastGlobalPrevious] = useState<{ bytes: Uint8Array; at: number } | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
@@ -91,6 +94,9 @@ export default function App() {
   const [noteOffEvents, setNoteOffEvents] = useState<{ id: number; note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const pendingPcRef = useRef<number | null>(null);
+  const pendingPanelDumpRef = useRef<Uint8Array | null>(null);
+  const panelDumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPanelDumpAtRef = useRef(0);
   const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const livePatchModeRef = useRef<number | null>(null);
   const activeCombiRef = useRef<Patch | null>(null);
@@ -220,12 +226,16 @@ export default function App() {
             setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
           }
         }
-        // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
-        // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
+        // Channel PC is only a fallback program-change signal. On the microX the panel
+        // can emit spontaneous func-40 dumps for the same selection (hardware-verified);
+        // if both appear together, the dump mirror must win because the fallback refresh may attach live sync.
         if ((data[0]! & 0xf0) === 0xc0) {
           pendingPcRef.current = data[1]!;
+          say(`panel PC received (program ${data[1]! + 1}) — debouncing fallback refresh`, 'rx');
           if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
           pcTimerRef.current = setTimeout(() => {
+            const pc = pendingPcRef.current ?? undefined;
+            pendingPcRef.current = null;
             if (backingUpRef.current) {
               if (!backupLockLogRef.current) {
                 backupLockLogRef.current = true;
@@ -233,10 +243,58 @@ export default function App() {
               }
               return;
             }
+            if (Date.now() - lastPanelDumpAtRef.current < 1800) {
+              say('panel PC fallback skipped — func 0x40 mirror owns this program change', 'info');
+              return;
+            }
             if (editorRef.current?.dirty) toast('Program changed on the synth — your unsaved local edits were replaced', 'warn');
             say('program changed from the panel — re-reading the edit buffer', 'info');
-            refreshRef.current?.(pendingPcRef.current ?? undefined);
+            refreshRef.current?.(pc);
           }, 700);
+        }
+        // Panel program changes on the microX spontaneously dump the edit buffer
+        // (func 0x40, hardware-verified 2026-12-12); a channel PC may accompany it.
+        // Mirror the dump directly once the dial
+        // burst settles. Crucially this must NOT force PROG EDIT:
+        // the microX discards program changes while parked in EDIT, so yanking the mode
+        // would break the very dial browsing the user is doing. The editor opens locally.
+        // Our own current-program requests are suppressed by timestamp or every refresh
+        // would retrigger itself.
+        if (data.length > 5 && data[0] === 0xf0 && data[4] === Fn.CurrentProgramDump) {
+          const solicitedAt = link.lastRequestAtByFn.get(Fn.CurrentProgramDumpRequest) ?? 0;
+          if (Date.now() - solicitedAt >= 2500) {
+            lastPanelDumpAtRef.current = Date.now();
+            say(`spontaneous current-program dump seen (${data.length} wire bytes) — debouncing mirror`, 'rx');
+            pendingPanelDumpRef.current = data.slice();
+            if (panelDumpTimerRef.current) clearTimeout(panelDumpTimerRef.current);
+            panelDumpTimerRef.current = setTimeout(() => {
+              panelDumpTimerRef.current = null;
+              const dumpMsg = pendingPanelDumpRef.current;
+              pendingPanelDumpRef.current = null;
+              if (!dumpMsg) return;
+              if (backingUpRef.current) {
+                if (!backupLockLogRef.current) {
+                  backupLockLogRef.current = true;
+                  say('panel program-change mirror deferred — backup in progress', 'info');
+                }
+                return;
+              }
+              try {
+                const dump = parseDump(dumpMsg);
+                if (dump.data.length !== SPEC.tables.program.size) {
+                  say(`panel mirror skipped: spontaneous dump decodes to ${dump.data.length} bytes, expected ${SPEC.tables.program.size}`, 'err');
+                  return;
+                }
+                const p: Patch = { kind: 'program', index: null, data: dump.data };
+                setProgram(p);
+                if (editorRef.current?.dirty) toast('Program changed on the synth — your unsaved local edits were replaced', 'warn');
+                say(`program changed from the panel — mirroring “${patchName(p)}” locally (mode untouched)`, 'info');
+                void openPatchInEditor(p, identityRef.current, { localOnly: true, panelMirror: true });
+              } catch (e) {
+                say(`panel mirror skipped: unparseable spontaneous dump (${(e as Error).message})`, 'err');
+              }
+            }, 700);
+          }
         }
         // Panel-side combi edits (func 41 in a combi mode): mirror the timbre params we
         // display into activeCombi. TABLE 5 numbers timbres 0-7 in COMBI PLAY; TABLE 2
@@ -282,6 +340,7 @@ export default function App() {
     try {
       const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000, { retries: 1, retryDelayMs: 400 });
       const id = parseDeviceInquiry(reply)!;
+      identityRef.current = id;
       setIdentity(id);
       const g = GEOMETRY[id.model];
       say(`RX inquiry reply: ${id.model} (member 0x${id.memberCode.toString(16)}), firmware ${id.version}, global ch ${id.channel + 1}`, 'ok');
@@ -343,8 +402,32 @@ export default function App() {
   };
 
 
+  const attachProgramSync = (ed: PatchEditor, id: DeviceIdentity): (() => void) => {
+    // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
+    const lastLog = new Map<string, number>();
+    return attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
+      onError: (e) => say(`transmit error: ${e.message}`, 'err'),
+      onRemote: (pc, fields) => {
+        const key = `${pc.id},${pc.sub}`;
+        const now = Date.now();
+        if (now - (lastLog.get(key) ?? 0) > 400) {
+          lastLog.set(key, now);
+          say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
+        }
+      },
+      onRemoteEffect: (pc, slot, param) => {
+        const key = `fx:${slot}:${pc.sub}`;
+        const now = Date.now();
+        if (now - (lastLog.get(key) ?? 0) > 400) {
+          lastLog.set(key, now);
+          say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
+        }
+      },
+      onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
+    });
+  };
 
-  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean }): Promise<boolean> => {
+  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean; localOnly?: boolean; panelMirror?: boolean }): Promise<boolean> => {
     // the workspace is the program editor — combis/multis would render as garbage fields
     if (p.kind !== 'program') {
       say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
@@ -356,7 +439,7 @@ export default function App() {
     const ed = new PatchEditor(p);
     let live = false;
     let attachedSync: (() => void) | null = null;
-    if (id) {
+    if (id && !opts?.localOnly) {
       // Respect the user's mode: inspecting a program (librarian edit / connect probe)
       // must not yank the synth out of COMBI/MULTI into PROG EDIT.
       let skipLive = false;
@@ -384,28 +467,7 @@ export default function App() {
         if (result.ok) {
           live = true;
           say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
-          // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
-          const lastLog = new Map<string, number>();
-          attachedSync = attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
-            onError: (e) => say(`transmit error: ${e.message}`, 'err'),
-            onRemote: (pc, fields) => {
-              const key = `${pc.id},${pc.sub}`;
-              const now = Date.now();
-              if (now - (lastLog.get(key) ?? 0) > 400) {
-                lastLog.set(key, now);
-                say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
-              }
-            },
-            onRemoteEffect: (pc, slot, param) => {
-              const key = `fx:${slot}:${pc.sub}`;
-              const now = Date.now();
-              if (now - (lastLog.get(key) ?? 0) > 400) {
-                lastLog.set(key, now);
-                say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
-              }
-            },
-            onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
-          });
+          attachedSync = attachProgramSync(ed, id);
         } else {
           say(
             `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
@@ -426,9 +488,10 @@ export default function App() {
     // then the unsubscribe + attach + state swap happen in one synchronous block
     syncUnsubRef.current?.();
     syncUnsubRef.current = attachedSync;
+    panelMirrorEditorRef.current = opts?.panelMirror === true;
     setEditor(ed);
     setLiveSync(live);
-    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
+    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : opts?.localOnly && id ? 'stay local while the synth browses in PLAY — press refresh for live sync' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
     return live;
   };
 
@@ -474,6 +537,7 @@ export default function App() {
     const releaseLink = link.hold();
     try {
       const ch = identity.channel;
+      let panelPcInProgPlay = false;
       if (reselectPc != null) {
         // A PC can mean two things: a program change in PROG, or a *combination* change
         // after the user pressed COMBI on the panel. Check the real mode FIRST — if the
@@ -505,13 +569,15 @@ export default function App() {
           link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
           await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
         }
-        // ProgPlay: the PC already committed on the synth — nothing to re-drive.
+        // ProgPlay: the PC already committed on the synth — nothing to re-drive, and
+        // the user is browsing in PLAY, so the refreshed editor must stay local-only.
+        panelPcInProgPlay = mode === Mode.ProgPlay;
       }
       const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000, { retries: 1, retryDelayMs: 400 });
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
-      await openPatchInEditor(p); // verifies/re-enters ProgEdit — the synth drops to Play on patch change
+      await openPatchInEditor(p, identity, { localOnly: panelPcInProgPlay, panelMirror: panelPcInProgPlay }); // EDIT fallback verifies/re-enters ProgEdit — the synth drops to Play on patch change
       say(`editor refreshed from synth: "${patchName(p)}"`, 'ok');
     } catch (e) {
       say(`refresh failed: ${(e as Error).message}`, 'err');
@@ -1197,6 +1263,18 @@ export default function App() {
   useEffect(() => () => link.close(), [link]);
   useEffect(() => { refreshRef.current = (pc?: number) => { void refreshEditor(pc); }; });
   useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
+  useEffect(() => { programRef.current = program; }, [program]);
+
+  const reattachPanelMirrorSync = (mode: number | null) => {
+    if (mode !== Mode.ProgEdit || !identity) return;
+    if (syncUnsubRef.current || !panelMirrorEditorRef.current || panelDumpTimerRef.current) return;
+    const ed = editorRef.current;
+    const mirrored = programRef.current;
+    if (!ed || ed.patch.kind !== 'program' || ed.dirty || !mirrored || !patchesEqual(ed.patch, mirrored)) return;
+    syncUnsubRef.current = attachProgramSync(ed, identity);
+    setLiveSync(true);
+    say('synth entered PROG EDIT — live sync re-attached to the panel-mirrored edit buffer', 'ok');
+  };
 
   // blind-unit lifeline: poll the real device mode every few seconds and show it —
   // MODE AND STATE works even when the panel display is dead.
@@ -1210,6 +1288,7 @@ export default function App() {
         if (!stop) {
           setModeState(reply);
           const mode = modeFromState(reply);
+          reattachPanelMirrorSync(mode);
           const nonProg = mode === Mode.CombiPlay || mode === Mode.CombiEdit || mode === Mode.Multi;
           // fetch the live patch name once per entry into a non-PROG mode; further
           // combi changes arrive as PCs and re-fetch through the refresh path
@@ -1221,6 +1300,7 @@ export default function App() {
     void tick();
     const t = setInterval(tick, 4000);
     return () => { stop = true; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps — the poll reads latest values through refs by design
   }, [identity, link]);
 
   // hot-plug: react to the synth vanishing/returning on the USB bus. On loss we keep
@@ -1233,10 +1313,14 @@ export default function App() {
         disconnectedRef.current = true;
         backupAbortRef.current?.abort();
         if (pcTimerRef.current) { clearTimeout(pcTimerRef.current); pcTimerRef.current = null; }
+        if (panelDumpTimerRef.current) { clearTimeout(panelDumpTimerRef.current); panelDumpTimerRef.current = null; }
+        pendingPanelDumpRef.current = null;
         if (arp6dTimerRef.current) { clearTimeout(arp6dTimerRef.current); arp6dTimerRef.current = null; }
         arp6dQueueRef.current.clear();
         syncUnsubRef.current?.();
         syncUnsubRef.current = null;
+        panelMirrorEditorRef.current = false;
+        identityRef.current = null;
         setIdentity(null);
         setLiveSync(false);
         setModeState(null);
