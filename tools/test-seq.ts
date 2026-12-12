@@ -82,20 +82,58 @@ function tickAdvance(host: ReturnType<typeof fakeHost>, eng: SeqEngine, ms: numb
   eng.dispose();
 }
 
-// -- overlapping same-pitch gates tie ------------------------------------------
+// -- overlapping same-pitch gates retrigger with an early off --------------------
+// hardware-verified on the microX: dropping the overlapping off leaves note-ons
+// unpaired, the synth stacks voices and the note hangs like a latch. A step
+// sequencer must retrigger instead: the previous instance is released 1 ms
+// before the new attack.
 {
-  console.log('overlapping gates tie');
+  console.log('overlapping gates retrigger');
   const host = fakeHost();
   const eng = new SeqEngine(host, { autoClock: false });
   let p = emptyPattern(4, 4);
-  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2 }); // 0..250
-  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // 125..375 — retriggers before the first off
+  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2 }); // on@0, gate would end at 250
+  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // on@125 — overlaps the first gate
   eng.setPattern(p);
   eng.play();
   tickAdvance(host, eng, 500);
-  const offs60 = host.events.filter((e) => e.bytes.join() === off(60).join());
-  check('stale off at 250 dropped (notes tied)', !offs60.some((e) => e.at === 250), JSON.stringify(offs60));
-  check('single final off at 375', offs60.length === 1 && offs60[0]!.at === 375, JSON.stringify(offs60));
+  const evs60 = host.events.filter((e) => e.bytes[1] === 60);
+  const ons60 = evs60.filter((e) => e.bytes[0] === 0x90);
+  const offs60 = evs60.filter((e) => e.bytes[0] === 0x80);
+  // the pairing invariant: at most one unclosed note-on per pitch at any point
+  // in the stream — a second attack is always preceded by the previous release
+  let open60 = 0;
+  let maxOpen60 = 0;
+  for (const e of evs60) {
+    open60 += e.bytes[0] === 0x90 ? 1 : -1;
+    maxOpen60 = Math.max(maxOpen60, open60);
+  }
+  check('never two simultaneous unclosed note-ons of one pitch', maxOpen60 <= 1 && ons60.length >= 2, `maxOpen ${maxOpen60}`);
+  const firstOnIdx = host.events.findIndex((e) => e.bytes.join() === on(60, 100).join());
+  const secondOnIdx = host.events.findIndex((e, i) => i > firstOnIdx && e.bytes.join() === on(60, 100).join());
+  const earlyOffIdx = host.events.findIndex((e, i) => i > firstOnIdx && i < secondOnIdx && e.bytes.join() === off(60).join());
+  check('early off emitted between the two attacks', earlyOffIdx > firstOnIdx, `idx on ${firstOnIdx} off ${earlyOffIdx} on ${secondOnIdx}`);
+  check('early off lands 1 ms before the retrigger', offs60.some((e) => e.at === 124), JSON.stringify(offs60.map((e) => e.at)));
+  check('stale off at 250 never fires', !offs60.some((e) => e.at === 250), JSON.stringify(offs60.map((e) => e.at)));
+  check('final off at the second gate end (375)', offs60.some((e) => e.at === 375), JSON.stringify(offs60.map((e) => e.at)));
+  eng.dispose();
+}
+
+// -- overlapping retriggers respect lane channels ---------------------------------
+{
+  console.log('overlapping gates per channel');
+  const host = fakeHost();
+  const eng = new SeqEngine(host, { autoClock: false, channel: 0 });
+  let p = emptyPattern(4, 4);
+  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2, ch: 5 });
+  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // engine channel 0 — must not cut the ch-5 note
+  eng.setPattern(p);
+  eng.play();
+  tickAdvance(host, eng, 500);
+  const offCh5 = host.events.filter((e) => e.bytes.join() === [0x85, 60, 0].join());
+  const offCh0 = host.events.filter((e) => e.bytes.join() === off(60).join());
+  check('lane-channel note never cut early by another channel’s retrigger', offCh5.length === 1 && offCh5[0]!.at === 250, JSON.stringify(offCh5.map((e) => e.at)));
+  check('engine-channel note unaffected: single normal off at its own gate end (375)', offCh0.length === 1 && offCh0[0]!.at === 375, JSON.stringify(offCh0.map((e) => e.at)));
   eng.dispose();
 }
 
@@ -418,10 +456,12 @@ console.log('recorder durations');
   const plain = run(0, [0, 1, 2]);
   check('gate-1 retriggers alternate ON/OFF in emission order', plain.alternating && plain.count >= 10, `count ${plain.count}`);
   check('every gate-1 retrigger ON has a same-or-later OFF', plain.everyOnClosed);
-  // swung repeated hits use odd steps here: adjacent swung steps intentionally overlap
-  // (covered by the tie regression), which makes strict ON/OFF alternation impossible
-  const swung = run(30, [1, 3]);
-  check('gate-1 retrigger ordering survives swing 30', swung.alternating && swung.everyOnClosed);
+  // swing pushes odd steps into the next even step, so consecutive same-pitch hits
+  // overlap — the retrigger must still alternate strictly (hardware phase-B scenario:
+  // unpaired note-ons stacked voices and hung the synth like a latch)
+  const swung = run(50, [0, 1, 2, 3]);
+  check('swing-50 consecutive hits alternate ON/OFF strictly', swung.alternating, `count ${swung.count}`);
+  check('every swung retrigger ON has a same-or-later OFF', swung.everyOnClosed);
 }
 
 // ---- regression: swing is carried by output timestamps ----------------------------------------
