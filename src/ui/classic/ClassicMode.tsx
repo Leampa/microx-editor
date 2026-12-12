@@ -23,6 +23,10 @@ import {
   type ClassicPage, type ClassicTab, type FxSlotId,
 } from './pageMap';
 import './classic.css';
+import SystemView from './SystemView';
+import { programAvailability } from '../../core/availability';
+import type { Patch } from '../../core/model';
+import type { Library } from '../../core/library';
 
 // --- editable model --------------------------------------------------------------------------------
 
@@ -405,7 +409,7 @@ function PseudoInventory({ note }: { note?: string }) {
 
 // --- the PAGE MENU (replaces the LCD content, like on the hardware) --------------------------------------
 
-function PageMenu({ current, onPick }: { current: number; onPick: (index: number) => void }) {
+function PageMenu({ current, onPick, ghostedPages }: { current: number; onPick: (index: number) => void; ghostedPages?: ReadonlySet<string> }) {
   // hardware layout: row 1 is [Play] alone, rows 2-4 fill three columns in page order
   const cells: ReactNode[] = [];
   PROG_PAGES.forEach((page, i) => {
@@ -413,7 +417,7 @@ function PageMenu({ current, onPick }: { current: number; onPick: (index: number
       <button
         key={page.id}
         type="button"
-        className={`classic-menu-item${i === current ? ' active' : ''}`}
+        className={`classic-menu-item${i === current ? ' active' : ''}${ghostedPages?.has(page.id) ? ' ghosted' : ''}`}
         onClick={() => onPick(i)}
       >
         {page.menuLabel}
@@ -444,9 +448,15 @@ export interface ClassicModeProps {
   /** optional deep-link: start on a specific page/tab instead of 0:Play/Program */
   initialPageIndex?: number;
   initialTabId?: string;
+  /** decoded GLOBAL dump for the GLOBAL system view (view-only) */
+  globalPatch?: Patch | null;
+  /** multi shown in the MULTI system view (library multi or live mirror) */
+  multiPatch?: Patch | null;
+  /** library for resolving multi-track program names */
+  library?: Library | null;
 }
 
-export default function ClassicMode({ editor, patchLabel, onRefresh, density: initialDensity = 'expanded', initialPageIndex = 0, initialTabId }: ClassicModeProps) {
+export default function ClassicMode({ editor, patchLabel, onRefresh, density: initialDensity = 'expanded', initialPageIndex = 0, initialTabId, globalPatch = null, multiPatch = null, library = null }: ClassicModeProps) {
   const [rev, setRev] = useState(0);
   useEffect(() => editor.subscribe(() => setRev((x) => x + 1)), [editor]);
 
@@ -458,9 +468,19 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
   const [cursor, setCursor] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [density, setDensity] = useState<'compact' | 'expanded'>(initialDensity);
+  const [systemView, setSystemView] = useState<null | 'global' | 'multi'>(null);
 
   const page: ClassicPage = pageByIndex(pageIndex);
   const tab = tabById(page, tabMemory[page.id]);
+  // hardware-ghosting mirror: in Single the OSC2 chain is unused (video evidence B051)
+  const osc2Used = programAvailability(editor.data).osc2;
+  /** tabs whose groups only cover OSCILLATOR 2 sections — ghosted in Single like the panel does */
+  const tabIsOsc2Only = (t: ClassicTab): boolean => {
+    const sections = (t.groups ?? []).flatMap((g) => (g.rules ?? []).map((r) => r.section));
+    return sections.length > 0 && sections.every((sec) => sec.startsWith('OSCILLATOR 2'));
+  };
+  const filter2Page = page.menuLabel === 'Filter2';
+  const ghostedHere = !osc2Used && (filter2Page || tabIsOsc2Only(tab));
 
   // the render model depends on patch data (an effect-type switch swaps the fx parameter list)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -524,7 +544,7 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
 
   let body: ReactNode;
   if (menuOpen) {
-    body = <PageMenu current={pageIndex} onPick={gotoPage} />;
+    body = <PageMenu current={pageIndex} onPick={gotoPage} ghostedPages={osc2Used ? undefined : new Set(PROG_PAGES.filter((pp) => pp.menuLabel === 'Filter2').map((pp) => pp.id))} />;
   } else if (tab.pseudo === 'program') {
     body = <PseudoProgram editor={editor} patchLabel={patchLabel} group={model} cursor={clampedCursor} onSelect={setCursor} />;
   } else if (tab.pseudo === 'pedit') {
@@ -534,7 +554,15 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
   } else if (tab.pseudo === 'audition' || tab.pseudo === 'inventory') {
     body = <PseudoInventory note={tab.note} />;
   } else {
-    body = model.map((g, gi) => {
+    const notice = ghostedHere ? (
+      <div className="classic-inventory classic-ghost-note">
+        <span className="classic-note">not used — Oscillator Mode is Single (OSC 2 is not used); switch OSCILLATOR MODE to Double on Ed-Basic</span>
+      </div>
+    ) : null;
+    body = <>
+      {notice}
+      <div className={ghostedHere ? 'classic-ghosted' : undefined} aria-disabled={ghostedHere || undefined}>
+      {model.map((g, gi) => {
       if (g.entries.length === 0) {
         if (!g.fxSlot) return null;
         const { id } = readFx(editor, g.fxSlot);
@@ -565,7 +593,9 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
           </div>
         </div>
       );
-    });
+    })}
+      </div>
+    </>;
   }
 
   const contextName = current && !menuOpen ? editableName(current) : undefined;
@@ -575,6 +605,15 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
   const range = current ? rangeOf(current) : null;
   const curValue = current ? getValue(editor, current) : 0;
   const isEnum = current?.kind === 'field' && current.field.ui.type === 'enum';
+
+  if (systemView) {
+    return (
+      <div className="classic-mode" onKeyDown={onKeyDown} tabIndex={0} style={{ outline: 'none' }}>
+        <SystemView system={systemView} globalPatch={globalPatch} multi={multiPatch} library={library} onExit={() => setSystemView(null)} />
+        <div className="classic-keyhelp">view-only system view · EXIT or PROG returns to the program pages</div>
+      </div>
+    );
+  }
 
   return (
     <div className="classic-mode" onKeyDown={onKeyDown} tabIndex={0} style={{ outline: 'none' }}>
@@ -621,6 +660,18 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
           </button>
           <button type="button" className={`classic-corner-btn classic-corner-menu${menuOpen ? ' active' : ''}`} onClick={() => setMenuOpen((o) => !o)} title="MENU/OK (M) — page menu">
             <span className="classic-corner-label">MENU/OK</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
+          <button type="button" className="classic-corner-btn classic-mode-prog active" title="PROG mode (active)" disabled>
+            <span className="classic-corner-label">PROG</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
+          <button type="button" className="classic-corner-btn" onClick={() => setSystemView('global')} title="GLOBAL — global settings (view-only)">
+            <span className="classic-corner-label">GLOBAL</span>
+            <span className="classic-corner-pill" aria-hidden="true" />
+          </button>
+          <button type="button" className="classic-corner-btn" onClick={() => setSystemView('multi')} title="MULTI — multi mode view (view-only)">
+            <span className="classic-corner-label">MULTI</span>
             <span className="classic-corner-pill" aria-hidden="true" />
           </button>
           <span className="classic-pagelabel">{page.index}: {page.label} · {tab.label}</span>

@@ -22,6 +22,9 @@ import CombiModule from './CombiModule';
 import { combiTimbres, timbreEffectiveChannel, type CombiArpGroup } from '../../core/combi';
 import { getRaw } from '../../core/fields';
 import { useDrumKits } from './useDrumKits';
+import { programAvailability } from '../../core/availability';
+import GlobalModule from './GlobalModule';
+import MultiModule from './MultiModule';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
@@ -78,6 +81,12 @@ export interface ModernWorkspaceProps {
   deviceMode?: string;
   /** live combination edit buffer mirror (null unless the synth is in a combi mode) */
   combi?: Patch | null;
+  /** decoded GLOBAL dump source — synth read takes priority, library/backup is the fallback */
+  globalPatch?: Patch | null;
+  /** provenance label for the global data ("backup file" / "synth (read HH:MM)") */
+  globalSource?: string | null;
+  /** read-only GLOBAL dump request — present only when connected */
+  onReadGlobal?: () => void;
   /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
   combiLive?: boolean;
   /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
@@ -368,6 +377,18 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   }, [editor, arpSwitchField, arpLatchField]);
 
   const programEditor = editor?.patch.kind === 'program';
+  const chainAvail = editor && programEditor ? programAvailability(editor.data) : null;
+  const chainOscModeField = params.find((f) => f.name === 'OSCILLATOR MODE' && f.section === 'COMMON PARAMETERS');
+  /** banner + escape hatch rendered inside chain-disabled modules — stays interactive, only the controls are inert */
+  const chainDisabledNote = (reason: string) => (
+    <div className="chain-disabled-note" role="note">
+      <span className="chain-disabled-badge">unused</span>
+      <span className="chain-disabled-text">{reason}</span>
+      {editor && chainOscModeField && (
+        <button type="button" className="chain-enable" onClick={() => editor.setField(chainOscModeField, 1)}>Switch to Double</button>
+      )}
+    </div>
+  );
 
   const modules: ModuleDef[] = [
     {
@@ -445,6 +466,16 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} demoMode={props.demoMode} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
     {
+      id: 'global', title: 'Global', subtitle: props.globalSource ?? 'no data', narrow: false,
+      info: 'Read-only view of the GLOBAL dump: master tune, transpose, velocity curve, foot controller assigns, auto-arp, user scales and category names. GLOBAL has no PARAMETER CHANGE in the MIDI protocol — editing requires a whole-dump write that is not yet hardware-verified, so nothing here transmits.',
+      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} />,
+    },
+    {
+      id: 'multi', title: 'Multi', subtitle: 'view-only', narrow: false, defaultHidden: false,
+      info: 'Read-only view of a MULTI from the library (or the live current multi when the synth is in MULTI mode): 16 tracks with program, channel, status, volume, pan, key/velocity zones and bus. MULTI edits require MULTI mode and are intentionally not forced — use the panel.',
+      render: () => <MultiModule library={props.library} liveMulti={null} />,
+    },
+    {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
       info: 'Virtual performance joystick. X is 14-bit pitch bend, Y+ is CC1 and Y− is CC2. These are channel messages only — they never edit the program or write flash.',
       render: () => <JoystickPad connected={props.connected} onSendPitchBend={props.onSendPitchBend} onSendCC={props.onSendCC} />,
@@ -462,7 +493,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'osc2', title: 'Oscillator 2',
       info: 'Oscillator 2 is available when the COMMON voice mode uses both oscillators. Pitch modulation lives in the Modulation module.',
-      render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /> : <EmptyEditor />,
+      render: () => editor ? (
+        chainAvail && !chainAvail.osc2 ? (
+          <div className="chain-disabled" aria-disabled="true">
+            {chainDisabledNote(chainAvail.reasons.osc2!)}
+            {/* inert: controls unreachable by click AND keyboard while the chain is unused */}
+            <div inert><SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /></div>
+          </div>
+        ) : <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} />
+      ) : <EmptyEditor />,
     },
     {
       id: 'filter1', title: 'Filter 1',
@@ -476,10 +515,20 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'filter2', title: 'Filter 2',
       render: () => editor ? (
-        <div>
-          <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
-          <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
-        </div>
+        chainAvail && !chainAvail.filter2 ? (
+          <div className="chain-disabled" aria-disabled="true">
+            {chainDisabledNote(chainAvail.reasons.filter2!)}
+            <div inert>
+              <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
+              <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
+            </div>
+          </div>
+        ) : (
+          <div>
+            <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
+            <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
+          </div>
+        )
       ) : <EmptyEditor />,
     },
     {
@@ -487,7 +536,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       render: () => editor ? (
         <div>
           <VizPanel moduleId="amp"><AmpVizBlock editor={editor} /></VizPanel>
-          <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT', 'OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} />
+          <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT')} />
+          {chainAvail && !chainAvail.amp2 ? (
+            <div className="chain-disabled" aria-disabled="true">
+              {chainDisabledNote(chainAvail.reasons.amp2!)}
+              <div inert><SpecModule editor={editor} sections={group('OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} /></div>
+            </div>
+          ) : (
+            <SpecModule editor={editor} sections={group('OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} />
+          )}
         </div>
       ) : <EmptyEditor />,
     },

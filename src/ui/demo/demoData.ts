@@ -151,11 +151,68 @@ function makeNamedShell(kind: 'drumkit' | 'multi' | 'extControl', index: number,
   return p;
 }
 
+/**
+ * Factory-like GLOBAL data for the demo — matches TABLE 4 stock values: master tune/transpose 0,
+ * velocity curve index 3 (curve 4 "Normal"), both auto-arps + octave keys on (bitfield 0x38),
+ * foot assigns off, flat user scales, factory category names, the documented reserved tail.
+ */
+export function makeDemoGlobal(): Patch {
+  const p = newPatch('global', null);
+  const d = p.data;
+  d[0] = 0; // master tune 0 cents
+  d[1] = 0; // key transpose 0
+  d[2] = 3; // velocity curve 4 (Normal)
+  d[3] = 2; // reserved aftertouch curve — documented recommended value
+  d[4] = 0x38; // prog auto arp + combi auto arp + octave keys on, polarities negative (KORG standard)
+  d[5] = 0; // foot sw assign OFF
+  d[6] = 0; // foot pedal assign OFF
+  // user scales stay zeroed (flat)
+  const progCats = ['Keyboard', 'Organ', 'Bell/Mallet', 'Strings', 'Vocal/Airy', 'Brass', 'Woodwind/Reed', 'Guitar/Plucked', 'Bass', 'SlowSynth', 'FastSynth', 'LeadSynth', 'MotionSynth', 'SE', 'Hit/Arpg', 'Drums'];
+  const combiCats = ['Keyboard', 'Organ', 'Bell/Mallet/Perc', 'Strings', 'Vocal/Airy', 'Brass', 'Woodwind/Reed', 'Guitar/Plucked', 'Bass', 'SlowSynth', 'FastSynth', 'LeadSynth', 'MotionSynth', 'SE', 'Hit/Arpg', 'Drums'];
+  const writeName = (off: number, name: string) => {
+    const padded = name.padEnd(16, ' ').slice(0, 16);
+    for (let i = 0; i < 16; i++) d[off + i] = padded.charCodeAt(i);
+  };
+  progCats.forEach((n, i) => writeName(328 + i * 16, n));
+  combiCats.forEach((n, i) => writeName(584 + i * 16, n));
+  // documented recommended reserved tail 840..849
+  [0x7f, 0x00, 0x00, 0x00, 0x0c, 0x7f, 0x7f, 0x00, 0x00, 0x0c].forEach((b, i) => { d[840 + i] = b; });
+  return p;
+}
+
+/**
+ * Believable MULTI for the demo: 16 tracks on channels 1-16, BTH status, volumes 100,
+ * pans centered, key/velocity zones full-range, programs pointing at the demo library.
+ */
+function makeDemoMulti(index: number, name: string): Patch {
+  const p = newPatch('multi', index);
+  p.data.set(encodeName(name), 0);
+  p.data[96] = 120; // combi-shared arp tempo
+  const demoPrograms = [4, 0, 2, 1, 3, 5, 128, 129, 512, 513, 4, 0, 2, 1, 3, 5];
+  for (let t = 0; t < 16; t++) {
+    const base = 128 + t * 28; // TRACK n PARAMETER stride, measured from the spec table
+    const prog = demoPrograms[t] ?? 0;
+    p.data[base + 0] = prog % 128; // PROGRAM NO.
+    p.data[base + 1] = Math.floor(prog / 128); // PROGRAM BANK
+    p.data[base + 2] = (t & 0x0f) | (2 << 5); // channel t+1 (low bits) + status BTH (2) in bits 5-7
+    p.data[base + 5] = 100; // VOLUME
+    p.data[base + 11] = 64; // PAN center
+    p.data[base + 21] = 127; // KEY Z TOP
+    p.data[base + 22] = 0; // KEY Z BOTTOM
+    p.data[base + 24] = 127; // VEL Z TOP
+    p.data[base + 25] = 1; // VEL Z BOTTOM
+    p.data[base + 16] = 1; // BUS SELECT L/R
+  }
+  return p;
+}
+
 export interface DemoLibrary extends Library {
   /** the program the demo opens in the editor — a feature-rich one (arp on, double osc) */
   featuredProgram: Patch;
   /** populates the combination module so visitors can evaluate the timbre table offline */
   featuredCombination: Patch;
+  /** factory-like global settings so the Global module renders populated offline */
+  featuredGlobal: Patch;
 }
 
 /** Build the whole demo library. Pure data — deterministic, no randomness, no factory content. */
@@ -195,6 +252,7 @@ export function buildDemoLibrary(): DemoLibrary {
       ['MASTER EFFECT PARAMETERS', 'MFX1 Effect Type', 16],
     ]),
     makeProgram(4, 'DEMO ARP COMP', 14, [
+      ['COMMON PARAMETERS', 'OSCILLATOR MODE', 1],
       ['ARPEGGIATOR PARAMETERS', 'SWITCH', 1],
       ['ARPEGGIATOR PARAMETERS', 'PATTERN NO.', 5], // resolves to a factory preset index range — arp module explains
       ['ARPEGGIATOR PARAMETERS', 'LATCH', 1],
@@ -262,11 +320,12 @@ export function buildDemoLibrary(): DemoLibrary {
   ];
 
   const drumkits: Patch[] = [makeNamedShell('drumkit', 0, 'DEMO KIT')];
-  const multis: Patch[] = [makeNamedShell('multi', 0, 'DEMO MULTI')];
+  const multis: Patch[] = [makeDemoMulti(0, 'DEMO MULTI')];
+  const globals: Patch[] = [makeDemoGlobal()];
 
-  const patches = [...programs, ...combinations, ...arpPatterns, ...drumkits, ...multis];
+  const patches = [...programs, ...combinations, ...arpPatterns, ...drumkits, ...multis, ...globals];
   const counts: Record<string, number> = {};
   for (const p of patches) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
 
-  return { patches, counts, device: 'microX', skipped: 0, featuredProgram: programs[4]!, featuredCombination: combinations[0]! };
+  return { patches, counts, device: 'microX', skipped: 0, featuredProgram: programs[4]!, featuredCombination: combinations[0]!, featuredGlobal: globals[0]! };
 }
