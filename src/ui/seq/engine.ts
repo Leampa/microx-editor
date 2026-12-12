@@ -220,11 +220,19 @@ export class SeqEngine {
     const notes = this.pattern.events[step];
     if (!notes?.length) return;
     for (const n of notes) {
-      // a still-pending off for this pitch belongs to an earlier, overlapping gate —
-      // drop it or it would cut the new note short (consecutive same-pitch gates tie)
-      this.offs = this.offs.filter((o) => !(o.note === n.note && o.time > t));
       // lane channels: a note may carry its own channel (COMBI timbres), else the engine's
       const ch = n.ch != null ? n.ch & 0x0f : this.channel;
+      // a still-pending off for this pitch+channel belongs to an earlier, overlapping
+      // gate (long gates, or swing pushing an odd step into the next one). Dropping it
+      // leaves the note-on unpaired — the synth stacks voices and the note hangs — and
+      // keeping it would cut the new attack short. A step sequencer must retrigger:
+      // release the previous instance 1 ms before the new attack instead.
+      const overlapping = this.offs.filter((o) => o.note === n.note && o.ch === ch);
+      if (overlapping.length) {
+        const early = t - 1;
+        for (const o of overlapping) this.host.send(Uint8Array.from([0x80 | ch, o.note, 0]), early);
+        this.offs = this.offs.filter((o) => !(o.note === n.note && o.ch === ch));
+      }
       this.host.send(Uint8Array.from([0x90 | ch, n.note, n.velocity]), t);
       this.latestOnTime = Math.max(this.latestOnTime, t);
       this.active.add(`${n.note}:${ch}`);
