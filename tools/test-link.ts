@@ -3,7 +3,7 @@
  * request spacing/retries and the latest-wins guard. Run: npx tsx tools/test-link.ts
  */
 import { MidiLink, requestReply } from '../src/midi/link';
-import { ensureMode } from '../src/midi/mode';
+import { ensureMode, globalSettingsFromState } from '../src/midi/mode';
 import { createLatestGuard } from '../src/ui/shell/flow';
 
 let failures = 0;
@@ -166,6 +166,14 @@ async function main(): Promise<void> {
     ok(!pollRanDuringEnsure, 'ensureMode: wire is held while in flight (poll would skip)');
     ok(!link.isHeld, 'ensureMode: hold released after completion');
   }
+
+  // hardware fixture: MODE AND STATE captured from the mint microX — func-42 carries
+  // the global MIDI flags that the func-51 GLOBAL dump omits
+  const liveState = Uint8Array.from('f0 42 30 7a 42 03 06 57 1f 00 02 01 20 00 00 00 00 00 04 00 00 00 21 00 00 00 f7'.split(' ').map((x) => parseInt(x, 16)));
+  const gs = globalSettingsFromState(liveState);
+  ok(!!gs && gs.localControl && gs.midiClock === 'Auto' && gs.bankMap === 'GM(2)' && gs.powerOnMode === 'Reset' && gs.receiveRealtime, 'mode/state global flags decode ss byte');
+  ok(!!gs && gs.programChange && gs.bankChange && gs.combinationChange && gs.aftertouch && gs.controlChange && gs.noteFilter === 'ALL', 'mode/state global flags decode ff byte');
+  ok(!!gs && gs.memoryProtect.every((x) => !x.protected), 'mode/state memory-protect bits decode pp byte');
 
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nall link checks passed');
   process.exit(failures ? 1 : 0);

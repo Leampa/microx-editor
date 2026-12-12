@@ -83,6 +83,8 @@ export interface ModernWorkspaceProps {
   combi?: Patch | null;
   /** decoded GLOBAL dump source — synth read takes priority, library/backup is the fallback */
   globalPatch?: Patch | null;
+  /** live MODE AND STATE reply — carries the MIDI/global flags absent from the GLOBAL dump */
+  globalModeState?: Uint8Array | null;
   /** provenance label for the global data ("backup file" / "synth (read HH:MM)") */
   globalSource?: string | null;
   /** read-only GLOBAL dump request — present only when connected */
@@ -475,7 +477,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'global', title: 'Global', subtitle: props.globalSource ?? 'no data', narrow: false,
       info: 'Read-only view of the GLOBAL dump: master tune, transpose, velocity curve, foot controller assigns, auto-arp, user scales and category names. GLOBAL has no PARAMETER CHANGE in the MIDI protocol — editing requires a whole-dump write that is not yet hardware-verified, so nothing here transmits.',
-      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} write={props.globalWrite} demo={props.demoMode} />,
+      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} write={props.globalWrite} demo={props.demoMode} modeState={props.globalModeState ?? null} />,
     },
     {
       id: 'multi', title: 'Multi', subtitle: 'view-only', narrow: false, defaultHidden: false,

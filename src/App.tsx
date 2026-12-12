@@ -1437,6 +1437,7 @@ export default function App() {
           deviceMode={deviceMode}
           combi={activeCombi}
           globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
+          globalModeState={modeState}
           globalSource={globalData ? `synth (read ${new Date(globalData.at).toLocaleTimeString()})` : backupLib.library?.patches.some((p) => p.kind === 'global') ? 'backup file' : null}
           onReadGlobal={identity ? () => void readGlobalFromSynth() : undefined}
           globalWrite={{
