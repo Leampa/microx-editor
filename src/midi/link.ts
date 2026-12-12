@@ -20,6 +20,11 @@ export class MidiLink {
   private holdCount = 0;
   /** wall-clock of the last SysEx request sent through requestReply — enforces spacing */
   lastRequestAt = 0;
+  /** wall-clock of the last request sent per request function code (byte 4 of the frame).
+   *  Spontaneous-message detectors use this to tell solicited replies apart from
+   *  panel-driven traffic (the microX spontaneously dumps the edit buffer on panel
+   *  program changes, and those must not be confused with our own request replies). */
+  readonly lastRequestAtByFn = new Map<number, number>();
 
   static supported(): boolean {
     return typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
@@ -155,6 +160,7 @@ export async function requestReply(
           }
         });
         link.lastRequestAt = now();
+        if (request.length > 4 && request[0] === 0xf0) link.lastRequestAtByFn.set(request[4]!, now());
         link.send(request);
       });
     } catch (e) {

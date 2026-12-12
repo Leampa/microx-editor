@@ -846,3 +846,40 @@ trigger handlers in tests; dispatch mouseover instead.
   harness extraction must click that tab before scraping.
 - Uncommitted WIP (intentional, pending hardware verification): src/App.tsx,
   src/midi/link.ts, tools/test-global-write.ts — func-40 mirror + diagnostics.
+
+## 2026-12-12 late-night — func-40 mirror fixed and hardware-verified
+
+**Root causes found in the live end-to-end run:**
+- The spontaneous func-0x40 path did fire, but the legacy channel-PC fallback fired for the
+  same panel selection and called `refreshEditor()`, whose normal open path re-entered
+  PROG EDIT. That is what yanked the panel into `PROG 9: ed-Master FX` and made the VALUE
+  dial edit Master FX instead of browsing programs.
+- The monitor closure really had captured `identity=null`, so the local mirror opened with
+  offline wording and could not use the current device identity.
+- Hardware correction to the earlier capture note: this unit CAN emit channel PCs together
+  with the spontaneous func-0x40 dumps in the current configuration (PCs 28-34 observed
+  while dial browsing). The func-40 dump remains the authoritative complete mirror signal;
+  PC is now only a fallback.
+
+**Implemented and hardware-verified (mint unit, fw 1.0.0b4, ch 1):**
+- Unsolicited func-0x40 dumps debounce into a local editor mirror without forcing PROG EDIT.
+- Paired PC+f40 traffic suppresses the PC fallback (`panel PC fallback skipped`), preventing
+  the forced-edit loop. PC-only fallback still re-reads, but if the real mode is PROG PLAY it
+  opens local-only instead of yanking the panel into EDIT.
+- Rapid dial burst (4 clicks) verified: four PC+f40 pairs, every fallback suppressed, final
+  mirror `Classic E.Piano`, MODE & STATE remained PROG PLAY (bank D, no. 033).
+- Panel-mirrored editors are tagged. When the user manually enters PROG EDIT, the mode poll
+  re-attaches live sync only if the editor is clean and still byte-equal to the last synth
+  mirror. Verified in the log: `synth entered PROG EDIT — live sync re-attached…`; final
+  state `Water Dropz`, PROG EDIT, live sync, not dirty.
+- Chrome 159 headless permission note: CDP `grantPermissions`/`setPermission` did not affect
+  Web MIDI in fresh profiles here. The working harness seeds the temporary profile's
+  `Default/Preferences` with `profile.content_settings.exceptions.midi_sysex` allowing
+  `http://localhost:5173,*`; after that `navigator.permissions` reports midi+sysex granted
+  and auto-connect works headlessly.
+
+Verification this round: `npm run build`, `npx tsx tools/test-link.ts`,
+`npx tsx tools/test-global-write.ts`, `npx tsx tools/test-availability.ts` and
+`npx tsx tools/test-seq.ts` all pass. `npm run lint` still exits on the documented
+pre-existing duplicate `note` error in `tools/hw/test-arp-performance.ts`; no new func-40
+lint error was introduced.
