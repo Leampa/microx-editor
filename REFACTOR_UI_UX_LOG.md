@@ -792,3 +792,42 @@ scrollWidth vs clientWidth and only truly ellipsized knob labels get the .trunc
 class the expansion CSS requires. Slider rows never expand (wide enough by design).
 React enter/leave is delegated through mouseover — raw mouseenter dispatch does not
 trigger handlers in tests; dispatch mouseover instead.
+
+## 2026-12-12 late — hardware session: sequencer audio, backup-cancel, func-40, drums
+
+**Hardware-verified this session (mint + deadscreen units):**
+- Sequencer audio complete: even retriggered notes, swing transmitted exactly
+  (187.5/62.5 ms at 120 bpm swing-50), click aligned, total silence after stop.
+  Real bug found+fixed: overlapping same-pitch gates now retrigger (off before on)
+  instead of tying — commit `2d5edd9`.
+- Hot-plug real unit: disconnect detected, no MIDI TX while unplugged, auto-reconnect
+  clean, mode respected. Minor fix: reconnect toast now says "reconnecting…".
+- Backup cancel mid-flight: app recovers cleanly; unit stays healthy (endpoints present,
+  no leftover streaming, answers mode-state, serves full program dump). The earlier
+  USB-drop incident did NOT reproduce — causality unproven.
+- Global write: flash-persistent (survives power cycle). Writer now settles 600 ms
+  before write/verify (unit silently drops a global write sent right after a read) —
+  commit `7b70773`. UI flow verified end-to-end on the real unit incl. restore.
+- FX SW closed: invisible by MIDI in both directions (experiment: 3 checkboxes inverted,
+  global dump byte-identical). Documented, no implementation possible.
+- Drums mode: Filter 2 ghosted in the panel page menu (video VID_20261212_221138) —
+  implemented in availability.ts, commit `591bc8f`.
+
+**func-0x40 spontaneous program-change reports — PARTIALLY VERIFIED, mirror not completing:**
+- Confirmed: panel dial in PROG PLAY emits spontaneous func-0x40 edit-buffer dumps
+  (Acoustic→STANDARD→ROOM→POWER progression tracked), no channel PC ever. Piggyback
+  on mode poll ruled out. Wire format matches solicited dumps.
+- UNRESOLVED: in the end-to-end test the mirror never completed — final header still
+  showed the pre-dial program with live sync on. All silent bail-outs in the mirror
+  path now log (`git status`: uncommitted — src/App.tsx, src/midi/link.ts,
+  tools/test-global-write.ts). Next live round: connect, press PROG to PLAY, one dial
+  click, read the session log — it will show exactly which guard skipped or that the
+  mirror fired.
+- Known design gap (documented, not yet fixed): when the mirror fires it opens locally
+  and live sync detaches; nothing re-attaches sync when the user returns to PROG EDIT
+  (needs a mode-poll-driven re-attach — implement carefully, verify on hardware).
+- ALSO: connect still force-enters PROG EDIT when in PROG PLAY (by design as an editor).
+  Users browse the dial only after pressing PROG back to PLAY.
+
+**Open decisions:** keep or drop untracked tools/hgw-page.js + tools/hw-global-write.mjs
+(hardware harnesses — recommend keeping). Deploy still out of scope, nothing pushed.
