@@ -24,7 +24,13 @@ export interface GlobalWriteOpts {
   /** invoked after the fresh-read/baseline/no-diff checks, right before the write is
    *  sent — return false to abort (used to trigger the pre-write backup download). */
   onBeforeWrite?: (freshMessage: Uint8Array) => boolean;
+  /** hardware quirk: a 0x51 write sent immediately after a global dump transfer is
+   *  silently dropped — wait at least this long after any dump/ACK before the next
+   *  write or read. 600 ms default; hardware-verified minimum is ~400 ms. */
+  settleMs?: number;
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const isGlobalDump = (msg: Uint8Array) => {
   try { return parseFrame(msg).fn === Fn.GlobalDump; } catch { return false; }
@@ -72,6 +78,7 @@ export async function writeGlobalBytes(
   opts: GlobalWriteOpts = {},
 ): Promise<GlobalWriteResult> {
   const timeoutMs = opts.timeoutMs ?? 3000;
+  const settleMs = opts.settleMs ?? 600;
   if (opts.backingUp) return { status: 'rejected', reason: 'A backup is running — wait for it to finish first.' };
   const release = link.hold();
   try {
@@ -91,6 +98,8 @@ export async function writeGlobalBytes(
     if (opts.onBeforeWrite && !opts.onBeforeWrite(freshMsg)) {
       return { status: 'rejected', reason: 'Pre-write backup download could not be triggered — write aborted before anything was sent.' };
     }
+    // hardware drops a write sent hot on the heels of the dump transfer — let the wire settle
+    if (settleMs > 0) await sleep(settleMs);
 
     const previous = fresh.slice();
     const previousMessage = freshMsg.slice();
@@ -108,7 +117,8 @@ export async function writeGlobalBytes(
       return { status: 'write-failed', reason: 'The synth rejected the write (NAK). Nothing was retried.', previous, previousMessage };
     }
 
-    // verify byte-for-byte
+    // verify byte-for-byte — settle again: the write ACK is itself wire traffic
+    if (settleMs > 0) await sleep(settleMs);
     let readback: Uint8Array | null = null;
     try {
       readback = parseDump(await requestReply(link, req.global(channel), isGlobalDump, timeoutMs, { retries: 1 })).data;
@@ -120,9 +130,11 @@ export async function writeGlobalBytes(
     // verification failed — try exactly ONE restore of the pre-write dump
     let restored = false;
     try {
+      if (settleMs > 0) await sleep(settleMs);
       const restoreMsg = buildGlobalWriteMessage(previous, channel);
       const rAck = await requestReply(link, restoreMsg, (m) => ackType(m) != null, timeoutMs);
       if (ackType(rAck) === 'ack') {
+        if (settleMs > 0) await sleep(settleMs);
         const rb2 = parseDump(await requestReply(link, req.global(channel), isGlobalDump, timeoutMs, { retries: 1 })).data;
         restored = rb2.length === previous.length && rb2.every((b, i) => b === previous[i]);
       }

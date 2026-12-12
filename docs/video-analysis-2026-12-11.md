@@ -58,6 +58,8 @@ Unverified: what the panel ghosts in `Drums` mode (to be captured on hardware).
 - Consequence: Global stays view-only in the app unless the user explicitly opts into a clearly labelled persistent write.
 
 ### 4.x Guarded GLOBAL editing (implemented)
+Quirk: a global write sent immediately after a global read is dropped (no ACK, not applied); ≥400 ms settle is required (writer uses 600 ms).
+
 
 The GLOBAL dump write is persistent (survives power cycles — hardware-verified),
 so editing is offered only under strict safeguards:

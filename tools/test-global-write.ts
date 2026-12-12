@@ -32,14 +32,19 @@ class FakeGlobalLink {
 
   constructor(initial: Uint8Array) { this.state = initial.slice(); }
 
+  sentAt: number[] = [];
+  readReplyAt: number[] = [];
+  ackAt: number[] = [];
+
   send(bytes: Uint8Array): void {
     this.sent.push(bytes.slice());
+    this.sentAt.push(Date.now());
     let f;
     try { f = parseFrame(bytes); } catch { return; }
     if (f.fn === Fn.GlobalDumpRequest) {
       this.reads++;
       const msg = buildGlobalWriteMessage(this.state, realChannel);
-      setTimeout(() => this.emit(msg), 1);
+      setTimeout(() => { this.readReplyAt.push(Date.now()); this.emit(msg); }, 1);
     } else if (f.fn === Fn.GlobalDump) {
       this.writes++;
       if (this.writeBehavior === 'timeout') return;
@@ -50,7 +55,7 @@ class FakeGlobalLink {
       if (this.writeBehavior === 'ack-apply') {
         this.state = parseDump(bytes).data.slice();
       } // 'ignore': silently drop — verification will fail
-      setTimeout(() => this.emit(frame(realChannel, Fn.LoadCompleted, [0])), 1);
+      setTimeout(() => { this.ackAt.push(Date.now()); this.emit(frame(realChannel, Fn.LoadCompleted, [0])); }, 1);
     }
   }
   emit(chunk: Uint8Array) { for (const fn of [...this.listeners]) fn(chunk); }
@@ -70,7 +75,7 @@ const writes51 = (fake: FakeGlobalLink) =>
   fake.sent.filter((m) => { try { return parseFrame(m).fn === Fn.GlobalDump; } catch { return false; } });
 
 const base = realGlobal.data;
-const timing = { timeoutMs: 500 };
+const timing = { timeoutMs: 500, settleMs: 40 };
 
 async function main() {
 console.log('byte-exact rebuild');
@@ -143,6 +148,14 @@ console.log('happy path');
   check('synth state updated', readGlobalField(fake.state, 'keyTranspose') === 2 && readGlobalField(fake.state, 'footSwAssign') === 0x11);
   check('hold released', fake.holds === 0, `${fake.holds}`);
   if (result.status === 'written') check('previous message preserved', result.previousMessage.length === realGlobalMsg.length);
+  // settle ordering: write goes out >= settleMs after the fresh-read reply; verify read after the ACK
+  const writeIdx = fake.sent.findIndex((m) => { try { return parseFrame(m).fn === Fn.GlobalDump; } catch { return false; } });
+  const tWrite = fake.sentAt[writeIdx]!;
+  const tReadReply = fake.readReplyAt[0]!;
+  check('write settled >= settleMs after fresh-read reply', tWrite - tReadReply >= 35, `${tWrite - tReadReply}ms`);
+  const verifyIdx = fake.sent.findIndex((m, i) => i > writeIdx && (() => { try { return parseFrame(m).fn === Fn.GlobalDumpRequest; } catch { return false; } })());
+  const tVerify = fake.sentAt[verifyIdx]!;
+  check('verify read settled >= settleMs after write ACK', tVerify - fake.ackAt[0]! >= 35, `${tVerify - fake.ackAt[0]!}ms`);
 }
 
 console.log('baseline mismatch aborts before any write');

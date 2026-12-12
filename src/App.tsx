@@ -30,7 +30,7 @@ import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, session
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { downloadBlob } from './ui/download';
 import { buildDemoLibrary } from './ui/demo/demoData';
-import { autosaveAllowed, canEnterDemo, createLatestGuard, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
+import { reconnectPlan, autosaveAllowed, canEnterDemo, createLatestGuard, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
 import './ui/shell/shell.css';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -1253,11 +1253,16 @@ export default function App() {
       } else {
         if (!disconnectedRef.current) return; // input+output fire together — handle the episode once
         disconnectedRef.current = false;
-        toast('Synth is back — press Retry to reconnect', 'info');
+        const plan = reconnectPlan({
+          autoConnect: getPrefs().autoConnect,
+          editorDirty: !!editorRef.current?.dirty,
+          demoActive,
+          connecting: connectingRef.current,
+          disconnected,
+        });
+        toast(plan.toast, 'info');
         say(`${ev.port} port ${ev.name} reconnected`, 'ok');
-        if (getPrefs().autoConnect && !editorRef.current?.dirty && !demoActive && !connectingRef.current && disconnected) {
-          void connect();
-        }
+        if (plan.autoConnect) void connect();
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
