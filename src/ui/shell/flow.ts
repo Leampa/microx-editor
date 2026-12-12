@@ -52,3 +52,18 @@ export function createLatestGuard(): { begin(): { isCurrent(): boolean } } {
     },
   };
 }
+
+/** Reconnect toast + auto-connect decision when a port comes back. */
+export function reconnectPlan(input: {
+  autoConnect: boolean;
+  editorDirty: boolean;
+  demoActive: boolean;
+  connecting: boolean;
+  disconnected: boolean;
+}): { autoConnect: boolean; toast: string } {
+  const auto = input.autoConnect && !input.editorDirty && !input.demoActive && !input.connecting && input.disconnected;
+  return {
+    autoConnect: auto,
+    toast: auto ? 'Synth is back — reconnecting…' : 'Synth is back — press Retry to reconnect',
+  };
+}

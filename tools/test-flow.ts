@@ -1,5 +1,6 @@
 /** Offline validation of first-run/demo/session flow decisions. Run: npx tsx tools/test-flow.ts */
 import {
+  reconnectPlan,
   autosaveAllowed, canEnterDemo, createToastDeduper, hasDemoDeepLink,
   sessionRestoreVisible, shouldAutoConnect,
 } from '../src/ui/shell/flow';
@@ -51,6 +52,20 @@ console.log('autosave predicate');
 check('program autosave allowed outside demo', autosaveAllowed({ demoActive: false, patchKind: 'program' }));
 check('autosave suppressed in demo', !autosaveAllowed({ demoActive: true, patchKind: 'program' }));
 check('non-program editor never autosaves', !autosaveAllowed({ demoActive: false, patchKind: 'combination' }));
+
+console.log('reconnect plan');
+{
+  const auto = reconnectPlan({ autoConnect: true, editorDirty: false, demoActive: false, connecting: false, disconnected: true });
+  check('clean reconnect auto-connects', auto.autoConnect);
+  check('auto toast says reconnecting', auto.toast === 'Synth is back — reconnecting…');
+  const dirty = reconnectPlan({ autoConnect: true, editorDirty: true, demoActive: false, connecting: false, disconnected: true });
+  check('dirty editor blocks auto-connect', !dirty.autoConnect);
+  check('dirty toast says press Retry', dirty.toast === 'Synth is back — press Retry to reconnect');
+  check('demo blocks auto-connect', !reconnectPlan({ autoConnect: true, editorDirty: false, demoActive: true, connecting: false, disconnected: true }).autoConnect);
+  check('in-progress connect blocks auto-connect', !reconnectPlan({ autoConnect: true, editorDirty: false, demoActive: false, connecting: true, disconnected: true }).autoConnect);
+  check('pref off blocks auto-connect', !reconnectPlan({ autoConnect: false, editorDirty: false, demoActive: false, connecting: false, disconnected: true }).autoConnect);
+  check('not disconnected (stray event) does not auto-connect', !reconnectPlan({ autoConnect: true, editorDirty: false, demoActive: false, connecting: false, disconnected: false }).autoConnect);
+}
 
 console.log(failures ? `\n${failures} FAILURES` : '\nall flow checks passed');
 process.exit(failures ? 1 : 0);
