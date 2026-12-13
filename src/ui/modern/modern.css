@@ -80,7 +80,7 @@
 @media (max-width: 700px) { .lib-empty { align-items: stretch; flex-direction: column; } .lib-emptybtn { align-self: flex-start; } }
 .librarian .lib-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .lib-toolbar input:first-child { flex: 1; }
-.fileload input { display: none; }
+.fileload:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
 .fileload { border: 1px dashed var(--edge); border-radius: 7px; padding: 6px 9px; cursor: pointer; }
 .lib-categorybar { display: flex; align-items: center; gap: 9px; margin: -2px 0 8px; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
 .lib-categorybar label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
@@ -431,7 +431,9 @@
 .mfield { position: relative; }
 .knoblab-row { min-height: 15px; }
 .mfield.trunc:hover .knoblab-text,
-.mfield.trunc:hover .mx-knob-label {
+.mfield.trunc:focus-within .knoblab-text,
+.mfield.trunc:hover .mx-knob-label,
+.mfield.trunc:focus-within .mx-knob-label {
   position: absolute;
   top: -3px;
   z-index: 30;
@@ -446,7 +448,9 @@
   pointer-events: none;
 }
 .mfield.trunc:hover .knoblab-text,
-.mfield.trunc:hover .mx-knob-label { left: 50%; transform: translateX(-50%); }
+.mfield.trunc:focus-within .knoblab-text,
+.mfield.trunc:hover .mx-knob-label,
+.mfield.trunc:focus-within .mx-knob-label { left: 50%; transform: translateX(-50%); }
 
 /* touch devices have no hover — the expand-on-hover truncation reveal cannot
    work, so truncated control labels wrap to two lines instead */

@@ -1216,6 +1216,7 @@
   border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 10px; font-size: 11px;
 }
 .set-importlbl:hover { border-color: var(--mx-accent); }
+.set-importlbl:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
 
 /* session activity log inside Settings → Device */
 .set-log { max-height: 220px; overflow-y: auto; border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 6px; font: 10px/1.5 ui-monospace, Menlo, monospace; background: color-mix(in srgb, var(--mx-panel) 60%, transparent); }

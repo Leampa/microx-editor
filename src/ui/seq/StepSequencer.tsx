@@ -752,7 +752,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
           downloadBlob(blob, `patch7a-seq-${now.toISOString().slice(0, 10)}.json`);
         }}>export</button>
         <label className="seq-mode seq-importlbl" title="load a Patch7A sequencer JSON file — slots merge, never delete; the archived current sketch can replace the active sketch">import
-          <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => {
+          <input type="file" accept="application/json,.json" className="mx-sr-only" onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
