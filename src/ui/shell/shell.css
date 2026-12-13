@@ -1047,6 +1047,7 @@
 }
 .set-density-opt {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 7px;
   border: 1px solid var(--mx-module-border);
@@ -1211,7 +1212,7 @@
 }
 
 .set-importlbl {
-  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 4px; cursor: pointer;
   border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 10px; font-size: 11px;
 }
 .set-importlbl:hover { border-color: var(--mx-accent); }

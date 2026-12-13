@@ -275,7 +275,7 @@
   background: rgba(111,183,255,.045); font-size: .75em; color: var(--arp-dim, var(--dim, #8b8f9c));
 }
 .arp-fixedtones strong { color: #8ec7ff; text-transform: uppercase; letter-spacing: .045em; margin-right: 3px; }
-.arp-fixedtones label { display: inline-flex; align-items: center; gap: 3px; }
+.arp-fixedtones label { display: inline-flex; flex-direction: row; align-items: center; gap: 3px; }
 .arp-fixedtones input {
   width: 38px; padding: 1px 3px; font-size: .95em;
   background: var(--arp-bg, var(--bg, #14151a)); color: var(--arp-text, var(--text, #e8e9ec));
