@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "verify": "npm run build && npx tsx tools/test-contrast.ts && npx tsx tools/test-flow.ts && npx tsx tools/test-seq.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -22,5 +23,8 @@
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

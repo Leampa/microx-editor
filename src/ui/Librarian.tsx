@@ -157,6 +157,8 @@ export default function Librarian({ library, loading, error, warning, demoMode =
               type="file"
               accept=".syx,.sysex"
               className="mx-sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) onLoadFile(f);
@@ -187,7 +189,7 @@ export default function Librarian({ library, loading, error, warning, demoMode =
       </nav>
       <div className="lib-toolbar">
         <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="dim fileload">load .syx<input type="file" accept=".syx,.sysex" onChange={(e) => { const f = e.target.files?.[0]; if (f) onLoadFile(f); e.target.value = ''; }} /></label>
+        <label className="dim fileload">load .syx<input type="file" accept=".syx,.sysex" className="mx-sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onLoadFile(f); e.target.value = ''; }} /></label>
       </div>
       {warning && <p className="dim">{warning}</p>}
       {(kind === 'program' || kind === 'combination') && (

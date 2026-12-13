@@ -7,7 +7,6 @@ export const PROJECT_LINKS = {
   repo: '',
   developer: 'https://github.com/Leampa',
   upstream: 'https://github.com/Ithrial/x50-editor',
-  // Fill with the creator's Ko-fi page once it exists, for example https://ko-fi.com/username.
-  donate: '',
+  donate: 'https://ko-fi.com/leapa',
   community: '',
 } as const;

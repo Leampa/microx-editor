@@ -288,7 +288,7 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
       </table>
       </div>
       <p className="dim combi-foot">
-        ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear; arp = arpeggiator assignment.
+        ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear; arp = arpeggiator assignment.{' '}
         {editLive
           ? 'COMBI EDIT — channel, zones, transpose and arp assign transmit (func 41, TABLE 2 ids 1-8; unverified on hardware).'
           : 'Channel, zones, transpose and arp assign become editable in COMBI EDIT mode (program/pan/volume/status work in both combi modes).'}

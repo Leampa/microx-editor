@@ -899,3 +899,127 @@ lint error was introduced.
   filters and memory-protect bits. These are live read-only values; the MIDI implementation
   exposes no global parameter-change write for them, and browser input/output port selection
   remains in Settings → Device / MIDI.
+
+## 2026-12-13 — pre-deploy UX audit + PERF rail responsive + arp grid keyboard (feature/deployReviewChanges)
+
+**Audit first, evidence-driven.** Screenshot/metrics harness (headless Chrome CDP, seeds clean
+localStorage, captures per-width geometry) run at 1440/1280/1024/768/390 across modern/classic,
+all three themes, both densities, settings sections, first-run production build. Key findings,
+impact-ordered (full list discussed with user before big visual changes):
+
+- PERF rail was effectively invisible on narrow layouts: at ≤900px it renders after the whole
+  module grid in DOM order — measured y≈8390 at 768px and y≈12860 at 390px. Desktop-collapsed
+  handle stretched to the full content height (8066px) as an unlabeled 24px strip.
+- Arp grid cells were plain `<div>`s with pointer handlers: no focus, no keyboard, no AT role.
+- Systemic `label { flex-direction: column }` in legacy index.css silently won over every
+  `display: inline-flex` label class that did not redeclare direction (arp toolbar checkboxes,
+  settings density radios, librarian/combi/seq import labels).
+- Spec/effect switches had no accessible names (`Switch` dropped aria props; visible labels are
+  siblings, not button content). Hidden file inputs created invisible tab stops.
+- No horizontal page overflow at any audited width. Librarian/sequencer mobile adapt well;
+  first-run hero is clear enough that NO onboarding overlay is recommended.
+- Token contrast passes in all themes, but `.perf-tile.unseen` opacity-dims interactive controls
+  well below 4.5:1 effective contrast — still pending (needs small visual decision).
+
+**Shipped (small obvious fixes, commits 9c19156 / 61b0a36 / 0387a29):**
+- Inline label direction fixed in arp toolbar, librarian, combi, seq + settings imports/density
+  (verified before/after in screenshots).
+- `Switch` forwards `aria-label`/`aria-labelledby`; spec+fx switches pass their field label.
+- Truncated knob/field labels now also expand on `:focus-within`, not only hover.
+- File inputs triggered by external buttons are `tabIndex=-1 aria-hidden`; label-wrapped imports
+  (librarian .syx, seq json, workspace json) stay focusable with `:focus-within` visible focus.
+- Arp zoom slider labeled; combi footnote spacing fixed.
+
+**PERF rail responsive (commit 5438aea):**
+- Form-factor default: open side rail when wide, collapsed handle when ≤900px; breakpoint
+  crossings reset to the default, manual toggles win until the next crossing.
+- Narrow handle/panel now `order: -1` — a 34px horizontal `PERF · Realtime controls ▾` bar sits
+  right under the demo/header area before the module grid (measured y≈271 at 390px vs 12860 before).
+  Intentionally NOT sticky on narrow: the wrapping mobile header has no fixed height to offset
+  against, so a stuck bar would slide underneath it.
+- Activity auto-open is desktop-only now — on narrow, the handle badges the active count instead
+  of shoving the module grid down mid-performance.
+- Open narrow panel capped at 75vh. Desktop collapsed handle is `align-self: flex-start`
+  (180px sticky tab with border/hover) instead of a full-height stretch strip.
+
+**Arp grid keyboard access (commit 9fdf841), no MIDI behavior touched:**
+- Cells are real `<button>`s: roving tabindex (exactly one tab stop in the grid, verified),
+  `aria-pressed`, concise `aria-label` per cell, visible `:focus-visible` ring.
+- Arrows move focus clamped to grid edges; Space toggles the tone cell (+selects step); Enter
+  selects the step for inspection. Keyboard is mode-independent; mouse keeps select/paint modes
+  because of drag-painting. Pointer paint/select behavior unchanged.
+- `button.arp-cell` strips global button chrome and opts out of the min-hit-area pseudo-element
+  (25/40px invisible hit regions would overlap neighbors in a dense zoom-8px grid).
+- CDP end-to-end verified: focus/arrow/space/enter states, aria-pressed flips, exactly one
+  tabbable cell after keyboard navigation.
+
+Verification: `npm run build`, `npx tsx tools/test-contrast.ts`, `npx tsx tools/test-flow.ts`,
+`npx tsx tools/test-seq.ts` pass; `git diff --check` clean; `npm run lint` only the documented
+pre-existing `tools/hw/test-arp-performance.ts` duplicate-note error. No push.
+
+**Still pending (user-reviewed list):** PERF unseen-tile contrast, unified `:focus-visible` for
+plain modern controls, truncated-label direction decision (reveal vs two-line/wider columns),
+combi mobile scroll affordance, arp mobile explainer length, toast overlap on mobile. User
+proposed a mobile "landscape/focus mode" overlay for arp/seq grid editing — under evaluation,
+leaning toward orientation-agnostic fullscreen zoom mode rather than forced rotation.
+
+## 2026-12-13 — unseen perf tile contrast + unified focus baseline
+
+- `.perf-tile.unseen` no longer opacity-dims the whole tile (knob + reset are interactive and
+  dropped below usable contrast). Unknown hardware state is now signaled by a dashed frame plus
+  the existing em-dash readout; reset buttons raised from .52 to .8 opacity. Screenshot evidence:
+  /tmp/microx-ux-fix3/perf-unseen-1440.png.
+- Baseline `:focus-visible` ring for plain interactive elements in system.css (`:where()`-scoped
+  to stay below component specificity; knob/joystick suppress it explicitly since their ring is a
+  box-shadow). Verified with real CDP Tab navigation: every button/input/select/switch in the chain
+  shows the same 2px theme ring; knob reports no outline. Tiles/selects/imports that previously
+  depended on browser defaults are now consistent across themes.
+
+**Mobile MIDI viability research (for the upcoming focus-mode decision):** Chrome for Android DOES
+support Web MIDI. The recurring "phone doesn't see the synth" failure is environmental: (1) vite dev
+binds localhost only without `--host`; (2) `localhost` typed on the phone is the phone itself — the
+Mac's LAN IP is required; (3) decisive: since Chrome 77 Web MIDI is not exposed on insecure origins,
+so `http://<lan-ip>:5173` loads the UI but `navigator.requestMIDIAccess` is absent. Dev workaround:
+Android chrome://flags `#unsafely-treat-insecure-origin-as-secure` with the LAN origin, or a tunnel/
+self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI permission prompt.
+
+## 2026-12-13 — two-line compact labels (user-approved direction)
+
+- Single-line ellipsis replaced by a universal two-line clamp for control labels
+  (`.mflabel .mf-text`, `.knoblab-text`, `.mx-knob-label`), with slightly smaller type
+  (10px/1.25) so the extra line stays cheap and most labels fit on one line anyway.
+  Verified fixes: SINGLE TRIGGER, USE DKIT SETTING, SW1/2 TOGGLE/MOMENTARY, RANDOM
+  INTENSITY, PERF tile labels. Evidence: /tmp/microx-ux-labels/labels-1440-program.png
+  and labels-390-program.png.
+- `.trunc` detection now also measures vertical overflow so the hover/focus expansion
+  overlay still covers rare three-line cases (e.g. REALTIME CONTROLS MSB); knob label
+  max-width raised 88→96px for the same reason.
+- The touch-only `@media (hover: none)` clamp duplication was removed — clamping is now
+  the base behavior for all pointers; the query only neutralizes the floating overlay.
+
+## 2026-12-13 — optional mobile polish (combi/arp/toasts)
+
+- Combi ≤600px: first column (timbre) sticky while horizontally scrolling + slight type
+  compaction — rows stay identifiable without restructuring the table.
+- Arp ≤600px: mode explanation clamped to two lines (press-and-hold expands) so the grid
+  is reachable without a long scroll; full text remains in row/cell titles.
+- Toasts ≤600px: compact padding/font, 34vh cap, safe-area-aware bottom offset.
+
+## 2026-12-13 — focus mode fullscreen para arp/seq (aprobado: chrome mínimo, ambos juntos)
+
+- Nuevo shell compartido `src/ui/design/FocusOverlay.tsx` + `focusoverlay.css`: portal a body,
+  focus trap, Escape/backdrop close, scroll lock, safe-areas, restauración de foco. Orientation-
+  agnostic por diseño — rotar el teléfono aprovecha el ancho sin forzar nada.
+- Botón ⛶ junto al zoom (arp) y al final del transporte (seq). En coarse pointer entra con zoom
+  touch-friendly (arp ≥30px, seq ≥32/18). El contenido se mueve entero dentro del overlay (mismo
+  componente, sin pérdida de estado) y el chrome verboso se oculta por contexto CSS — cero cambios
+  en lógica de edición/MIDI.
+- Bugs de la primera iteración capturados por screenshot y corregidos: `.arp-livebar` no wrappable
+  desplazaba el close fuera de pantalla (selector de hide incorrecto + falta de min-width:0), y el
+  sizing flex forzado aplastaba las rows en landscape — se simplificó a flujo natural con scroll
+  vertical del body.
+- Evidencia verificada: /tmp/microx-ux-focus2/ — portrait 390 muestra las 12 rows + detail editor
+  completo; landscape 844×390 muestra 33/48 steps simultáneos (vs ~9 en card view). Seq portrait
+  con transporte completo y rows altas para dedo.
+- Limitación conocida preexistente (no de este cambio): drag-paint multicelda en touch no funciona
+  por implicit pointer capture — en touch la edición es tap-por-celda. Candidato a fix futuro.

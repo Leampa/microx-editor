@@ -29,7 +29,7 @@
 }
 .joy-pad.dragging { cursor: grabbing; border-color: var(--mx-accent); }
 .joy-pad.offline { opacity: .78; }
-.joy-pad:focus-visible { box-shadow: 0 0 0 2px var(--mx-panel), 0 0 0 4px var(--mx-focus-ring), inset 0 8px 18px rgb(0 0 0 / .28); }
+.joy-pad:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--mx-panel), 0 0 0 4px var(--mx-focus-ring), inset 0 8px 18px rgb(0 0 0 / .28); }
 .joy-cross { position: absolute; pointer-events: none; background: var(--mx-lcd-dim); opacity: .58; }
 .joy-cross-x { left: 0; right: 0; top: 50%; height: 1px; }
 .joy-cross-y { top: 0; bottom: 0; left: 50%; width: 1px; }
@@ -51,14 +51,22 @@
 .minitabs button.active { color: var(--accent-text); border-color: var(--accent); background: color-mix(in srgb, var(--accent), transparent 88%); }
 .modern-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(172px, calc(50% - 5px)), 1fr)); gap: 10px; align-items: start; }
 .mfield { min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
-.mflabel { color: var(--dim); text-transform: uppercase; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.mflabel { color: var(--dim); text-transform: uppercase; letter-spacing: .03em; font-size: 10px; line-height: 1.25; overflow: hidden; display: flex; align-items: center; gap: 4px; }
 .knobfield { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
 .knoblab-row { display: flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; min-width: 0; }
 /* label rows that host an info button must not clip its popover —
    the text span inside carries the ellipsis instead */
 .mflabel:has(.mx-info) { overflow: visible; }
-.mflabel .mf-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.knoblab-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* labels wrap to at most two compact lines instead of single-line ellipsis — the
+   truncated forms (USE DKIT SETTIN…, SINGLE TRIGG…) hid real parameter names.
+   Smaller type keeps the second line cheap; hover/focus expansion still covers
+   anything even two lines cannot fit */
+.mflabel .mf-text, .knoblab-text {
+  overflow: hidden; min-width: 0; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.knoblab-text { font-size: 10px; line-height: 1.25; letter-spacing: .03em; }
 .sliderfield input[type='range'] { flex: 1; min-width: 60px; padding: 0; }
 .sliderfield input[type='number'] { width: 64px; }
 .mfslider { display: flex; gap: 5px; align-items: center; }
@@ -80,10 +88,10 @@
 @media (max-width: 700px) { .lib-empty { align-items: stretch; flex-direction: column; } .lib-emptybtn { align-self: flex-start; } }
 .librarian .lib-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .lib-toolbar input:first-child { flex: 1; }
-.fileload input { display: none; }
+.fileload:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
 .fileload { border: 1px dashed var(--edge); border-radius: 7px; padding: 6px 9px; cursor: pointer; }
 .lib-categorybar { display: flex; align-items: center; gap: 9px; margin: -2px 0 8px; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
-.lib-categorybar label { display: inline-flex; align-items: center; gap: 6px; }
+.lib-categorybar label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
 .lib-categorybar select { max-width: 210px; font-size: 11px; padding: 3px 6px; text-transform: none; letter-spacing: 0; }
 .lib-catcount { text-transform: none; letter-spacing: 0; }
 .patchlist { max-height: 380px; overflow: auto; border: 1px solid var(--edge2); border-radius: 8px; }
@@ -116,28 +124,45 @@
 .perf-panel.wide .perf-row { grid-template-columns: repeat(4, minmax(68px, 1fr)); }
 .perf-tile { min-width: 0; text-align: center; border-radius: 7px; padding: 2px 1px 4px; }
 .perf-tile.active { background: color-mix(in srgb, var(--accent2), transparent 89%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent2), transparent 60%); }
-.perf-tile.unseen { opacity: .64; }
+/* unseen = hardware value not observed yet: the knob and reset stay interactive,
+   so keep them fully legible — signal the unknown state with a dashed frame and
+   the em-dash readout instead of dimming the whole tile below readable contrast */
+.perf-tile.unseen { outline: 1px dashed color-mix(in srgb, var(--dim), transparent 45%); outline-offset: -2px; }
 .perf-tile.disabled { opacity: .48; display: flex; min-height: 96px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .perf-title { font-size: 10px; line-height: 1.05; min-height: 18px; color: var(--dim); font-weight: 800; text-transform: uppercase; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
 .perf-tile.active .perf-title { color: var(--accent2-text); }
-.perf-tile button { font-size: 10px; padding: 1px 5px; opacity: .52; }
+.perf-tile button { font-size: 10px; padding: 1px 5px; opacity: .8; }
 .perf-tile button.hot { opacity: 1; color: var(--accent2-text); border-color: var(--accent2); box-shadow: 0 0 8px color-mix(in srgb, var(--accent2), transparent 65%); }
 .perf-empty, .perf-note { font-size: 10px; color: var(--dim); }
 .perf-handle {
-  width: 24px; flex: 0 0 24px; align-self: stretch; min-height: 180px; position: sticky; top: var(--mx-rail-top, 66px);
+  width: 24px; flex: 0 0 24px; align-self: flex-start; min-height: 180px; position: sticky; top: var(--mx-rail-top, 66px);
+  z-index: 20; border: 1px solid var(--edge);
   border-radius: 8px; padding: 7px 2px; font-size: 10px; font-weight: 900; letter-spacing: .1em;
   color: var(--accent-text); background: color-mix(in srgb, var(--panel), transparent 5%); box-shadow: 0 5px 16px var(--shadow);
   writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 8px;
+  cursor: pointer;
 }
+.perf-handle:hover { border-color: var(--accent); color: var(--accent-text); }
+.perf-handle-long, .perf-caret { display: none; }
 .perf-handle.left { order: -1; }
 .perf-handle em { font-style: normal; color: var(--accent2-text); }
 .perf-handle.active { color: var(--accent2-text); border-color: var(--accent2); box-shadow: 0 0 15px color-mix(in srgb, var(--accent2), transparent 52%); }
 @media (max-width: 900px) {
   .modern-wrap { flex-direction: column; }
-  .perf-panel, .perf-panel.wide { width: 100%; flex-basis: auto; position: static; }
-  .perf-panel.left, .perf-handle.left { order: 0; }
+  /* rail moves before the module grid — as a full-width block in DOM order it
+     was buried thousands of pixels below the fold */
+  .perf-panel, .perf-handle { order: -1; }
+  .perf-panel, .perf-panel.wide { width: 100%; flex-basis: auto; position: static; max-height: 75vh; }
   .perf-row, .perf-panel.wide .perf-row { grid-template-columns: repeat(4, minmax(58px, 1fr)); }
-  .perf-handle { width: 100%; flex-basis: auto; min-height: 24px; writing-mode: horizontal-tb; }
+  .perf-handle {
+    width: 100%; flex-basis: auto; min-height: 34px; writing-mode: horizontal-tb;
+    padding: 7px 10px; font-size: 11px; gap: 10px;
+    /* not sticky here: the wrapping mobile header has no fixed height to offset
+       against, and a stuck bar would slide underneath it */
+    position: static;
+  }
+  .perf-handle-long { display: inline; font-weight: 600; letter-spacing: .04em; color: var(--dim); }
+  .perf-caret { display: inline; transform: rotate(90deg); font-size: 12px; }
 }
 .perf-actions { display: flex; justify-content: center; gap: 3px; }
 .perf-actions button:disabled { opacity: .25; }
@@ -183,7 +208,7 @@
 .piano-key.black.in { background: linear-gradient(#25a957, #075726); }
 .piano-key.black.both { background: linear-gradient(#e9852d, #8f3107); }
 
-.arp-follow { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
+.arp-follow { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
 .arp-match { font-size: 10px; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--edge); }
 .arp-match.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok), transparent 45%); }
 .arp-match.warn { color: var(--accent2-text); border-color: color-mix(in srgb, var(--accent2), transparent 35%); }
@@ -197,7 +222,7 @@
   font-size: 10px; color: var(--dim);
 }
 .arp-zonebar strong { color: #8ec7ff; text-transform: uppercase; letter-spacing: .05em; }
-.arp-zonebar label { display: inline-flex; align-items: center; gap: 4px; }
+.arp-zonebar label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
 .arp-zonebar input { width: 43px; font-size: 10px; padding: 1px 3px; }
 .arp-zonebar label span { min-width: 28px; color: #8ec7ff; font-family: ui-monospace, Menlo, monospace; }
 .arp-zonebar button { font-size: 10px; padding: 2px 6px; }
@@ -295,10 +320,20 @@
 /* compact arp units + edit-mode zone inputs */
 .combi-arpunit-body { padding: 4px 5px; gap: 3px; }
 .combi-arpcompact { gap: 10px; }
-.combi-arpcompact label { display: inline-flex; align-items: center; gap: 4px; }
+.combi-arpcompact label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
 .combi-arpcompact select { max-width: 52px; }
 .combi-zoneedit { display: inline-flex; gap: 2px; }
 .combi-zoneedit select, .combi-zoneedit input { max-width: 58px; font-size: 10px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+@media (max-width: 600px) {
+  /* narrow viewports crop the table — keep the timbre column pinned so rows
+     stay identifiable while horizontally scrolling the rest */
+  .combi-table th:first-child, .combi-table td:first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--mx-panel);
+    box-shadow: 4px 0 6px -4px rgb(0 0 0 / .5);
+  }
+  .combi-table { font-size: 10px; }
+}
 .combi-table select { font-size: 10px; max-width: 72px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
 .combi-prog select { font-size: 10.5px; max-width: 320px; width: 100%; padding: 2px 4px; }
 .combi-prog { min-width: 200px; }
@@ -431,7 +466,9 @@
 .mfield { position: relative; }
 .knoblab-row { min-height: 15px; }
 .mfield.trunc:hover .knoblab-text,
-.mfield.trunc:hover .mx-knob-label {
+.mfield.trunc:focus-within .knoblab-text,
+.mfield.trunc:hover .mx-knob-label,
+.mfield.trunc:focus-within .mx-knob-label {
   position: absolute;
   top: -3px;
   z-index: 30;
@@ -446,21 +483,13 @@
   pointer-events: none;
 }
 .mfield.trunc:hover .knoblab-text,
-.mfield.trunc:hover .mx-knob-label { left: 50%; transform: translateX(-50%); }
+.mfield.trunc:focus-within .knoblab-text,
+.mfield.trunc:hover .mx-knob-label,
+.mfield.trunc:focus-within .mx-knob-label { left: 50%; transform: translateX(-50%); }
 
-/* touch devices have no hover — the expand-on-hover truncation reveal cannot
-   work, so truncated control labels wrap to two lines instead */
+/* touch devices have no hover — neutralize the floating expansion overlay
+   (the two-line clamp above is the base behavior for all pointers) */
 @media (hover: none) {
-  .mflabel { overflow: visible; white-space: normal; }
-  .mflabel .mf-text, .knoblab-text, .mx-knob-label {
-    white-space: normal;
-    overflow: hidden;
-    text-overflow: clip;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow-wrap: anywhere;
-  }
   .mfield.trunc:hover .knoblab-text, .mfield.trunc:hover .mx-knob-label {
     position: static;
   }

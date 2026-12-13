@@ -589,6 +589,9 @@
 .conn-howto li + li {
   margin-top: 3px;
 }
+.conn-kofi { margin-top: 4px; font-size: 11px; opacity: .85; }
+.conn-kofi a { color: inherit; }
+
 .conn-actioncard .conn-offline {
   font-size: 11.5px;
   line-height: 1.45;
@@ -1047,6 +1050,7 @@
 }
 .set-density-opt {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 7px;
   border: 1px solid var(--mx-module-border);
@@ -1122,6 +1126,15 @@
   font-size: 12.5px;
   color: var(--mx-text);
   animation: toast-in 0.16s ease;
+}
+@media (max-width: 600px) {
+  /* mobile: compact transient footprint + safe-area so bottom controls stay usable */
+  .toast-stack {
+    right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    max-width: min(300px, calc(100vw - 16px)); gap: 5px;
+    max-height: 34vh; overflow: hidden;
+  }
+  .toast { padding: 6px 8px; font-size: 11.5px; gap: 7px; border-radius: 7px; }
 }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -1211,10 +1224,11 @@
 }
 
 .set-importlbl {
-  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 4px; cursor: pointer;
   border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 10px; font-size: 11px;
 }
 .set-importlbl:hover { border-color: var(--mx-accent); }
+.set-importlbl:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
 
 /* session activity log inside Settings → Device */
 .set-log { max-height: 220px; overflow-y: auto; border: 1px solid var(--mx-module-border); border-radius: 4px; padding: 4px 6px; font: 10px/1.5 ui-monospace, Menlo, monospace; background: color-mix(in srgb, var(--mx-panel) 60%, transparent); }

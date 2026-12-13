@@ -41,7 +41,9 @@ function isOnOff(ui: unknown): ui is { type: 'enum'; options: [number, string][]
 function markTruncation(e: ReactMouseEvent<HTMLElement>): void {
   const field = e.currentTarget;
   const label = field.querySelector('.knoblab-text, .mx-knob-label');
-  field.classList.toggle('trunc', !!label && label.scrollWidth > label.clientWidth + 1);
+  // horizontal overflow covers single-line truncation; vertical overflow covers
+  // labels clamped by the two-line box (e.g. REALTIME CONTROLS MSB)
+  field.classList.toggle('trunc', !!label && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1));
 }
 
 /** Compact spec-driven control. Knobs cover normal musical ranges; long/rare ranges use slider+number. */
@@ -58,7 +60,7 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
     : undefined;
 
   if (isOnOff(ui)) {
-    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? ui.options![1]![0] : ui.options![0]![0])} /></span>;
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? ui.options![1]![0] : ui.options![0]![0])} aria-label={label} /></span>;
   }
   if (ui.type === 'enum' && ui.options) {
     return (
@@ -236,7 +238,7 @@ export function FxParamControl({ editor, slot, param }: { editor: PatchEditor; s
   const label = param.name.replace(/\s*\[[^\]]+\]\s*/g, '');
 
   if (isFxSwitch(param)) {
-    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? 1 : 0)} /></span>;
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? 1 : 0)} aria-label={label} /></span>;
   }
 
   if (isFxSource(param)) {
