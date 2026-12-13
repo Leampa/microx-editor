@@ -1004,3 +1004,22 @@ self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI perm
 - Arp ≤600px: mode explanation clamped to two lines (press-and-hold expands) so the grid
   is reachable without a long scroll; full text remains in row/cell titles.
 - Toasts ≤600px: compact padding/font, 34vh cap, safe-area-aware bottom offset.
+
+## 2026-12-13 — focus mode fullscreen para arp/seq (aprobado: chrome mínimo, ambos juntos)
+
+- Nuevo shell compartido `src/ui/design/FocusOverlay.tsx` + `focusoverlay.css`: portal a body,
+  focus trap, Escape/backdrop close, scroll lock, safe-areas, restauración de foco. Orientation-
+  agnostic por diseño — rotar el teléfono aprovecha el ancho sin forzar nada.
+- Botón ⛶ junto al zoom (arp) y al final del transporte (seq). En coarse pointer entra con zoom
+  touch-friendly (arp ≥30px, seq ≥32/18). El contenido se mueve entero dentro del overlay (mismo
+  componente, sin pérdida de estado) y el chrome verboso se oculta por contexto CSS — cero cambios
+  en lógica de edición/MIDI.
+- Bugs de la primera iteración capturados por screenshot y corregidos: `.arp-livebar` no wrappable
+  desplazaba el close fuera de pantalla (selector de hide incorrecto + falta de min-width:0), y el
+  sizing flex forzado aplastaba las rows en landscape — se simplificó a flujo natural con scroll
+  vertical del body.
+- Evidencia verificada: /tmp/microx-ux-focus2/ — portrait 390 muestra las 12 rows + detail editor
+  completo; landscape 844×390 muestra 33/48 steps simultáneos (vs ~9 en card view). Seq portrait
+  con transporte completo y rows altas para dedo.
+- Limitación conocida preexistente (no de este cambio): drag-paint multicelda en touch no funciona
+  por implicit pointer capture — en touch la edición es tap-por-celda. Candidato a fix futuro.
