@@ -82,6 +82,7 @@
   outline: none;
 }
 .mx-knob:focus-visible {
+  outline: none; /* the box-shadow ring IS this control's focus style */
   box-shadow:
     0 0 0 2px var(--mx-panel),
     0 0 0 4px var(--mx-focus-ring);
