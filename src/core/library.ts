@@ -1,25 +1,62 @@
 /** Library: parse a .syx backup into a searchable patch collection. */
-import { splitSyx, parseDump, buildDump, frame, Fn } from './sysex';
-import { patchesFromDump, patchName, type Patch } from './model';
+import { splitSyx, parseDump, parseFrame, isDumpFn, buildDump, frame, Fn, KORG_ID, X50_FAMILY } from './sysex';
+import { patchesFromDump, patchName, tableSize, type Patch } from './model';
 import type { DeviceModel } from './device';
 
 export interface Library {
   patches: Patch[];
   counts: Record<string, number>;
+  device: DeviceModel;
+  /** complete SysEx messages skipped because their dump payload was damaged or unparsable */
+  skipped: number;
 }
 
-export function libraryFromSyx(bytes: Uint8Array, device: DeviceModel = 'microX'): Library {
+/** infer the device from dump geometry/content; microX remains the conservative default */
+export function detectDeviceFromMessages(msgs: Uint8Array[]): DeviceModel {
+  for (const msg of msgs) {
+    try {
+      const dump = parseDump(msg);
+      if (dump.kind === 'extControl') return 'microX';
+      if (dump.kind === 'all' && (dump.header[0]! & 1) === 1) return 'microX';
+      if (dump.kind === 'program') {
+        const selector = (dump.header[1]! >> 4) & 3;
+        const bank = dump.header[1]! & 7;
+        if (bank >= 4) return 'microX';
+        if (selector === 0) {
+          const slots = dump.data.length / tableSize('program');
+          if (slots === 512) return 'X50';
+          if (slots === 640) return 'microX';
+        }
+      }
+    } catch {
+      /* damaged messages do not participate in detection */
+    }
+  }
+  return 'microX';
+}
+
+export function libraryFromSyx(bytes: Uint8Array, device?: DeviceModel): Library {
+  const msgs = splitSyx(bytes);
+  const resolvedDevice = device ?? detectDeviceFromMessages(msgs);
   const patches: Patch[] = [];
   const counts: Record<string, number> = {};
-  for (const msg of splitSyx(bytes)) {
-    let dump;
-    try { dump = parseDump(msg); } catch { continue; }
-    if (dump.kind === 'all') continue;
-    const list = patchesFromDump(dump, device);
-    patches.push(...list);
-    counts[dump.kind] = (counts[dump.kind] ?? 0) + list.length;
+  let skipped = 0;
+  for (const msg of msgs) {
+    // valid messages from other manufacturers and non-dump X50 traffic are not damage;
+    // only frames that should carry library data but fail to parse are counted
+    if (msg.length < 5 || msg[1] !== KORG_ID || (msg[2]! & 0xf0) !== 0x30 || msg[3] !== X50_FAMILY) continue;
+    try {
+      if (!isDumpFn(parseFrame(msg).fn)) continue;
+      const dump = parseDump(msg);
+      if (dump.kind === 'all') continue;
+      const list = patchesFromDump(dump, resolvedDevice);
+      patches.push(...list);
+      counts[dump.kind] = (counts[dump.kind] ?? 0) + list.length;
+    } catch {
+      skipped++;
+    }
   }
-  return { patches, counts };
+  return { patches, counts, device: resolvedDevice, skipped };
 }
 
 /** Slot label: A000-style for banked kinds, plain number otherwise. */

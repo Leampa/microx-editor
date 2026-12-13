@@ -2,8 +2,9 @@ import { useEffect, useReducer, useState, type MouseEvent as ReactMouseEvent } f
 import type { PatchEditor } from '../../core/editor';
 import type { ParamField } from '../../core/spec';
 import { DMOD_SOURCES, EFFECTS, FX_SLOTS, getEffect, paramMax, paramMin, readEffectParam, type EffectParam, type FxSlot } from '../../core/effects';
-import { Knob } from '../system/Knob';
-import { Switch, InfoButton } from '../system/controls';
+import { Knob } from '../design/Knob';
+import { Switch } from '../design/Switch';
+import { InfoButton } from '../design/InfoButton';
 
 export function useEditorVersion(editor: PatchEditor) {
   const [version, bump] = useReducer((x) => x + 1, 0);

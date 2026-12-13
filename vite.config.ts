@@ -27,4 +27,9 @@ function localCaptures(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), localCaptures()],
+  build: {
+    // the main chunk is dominated by generated/spec.json (~1.5 MB of Korg MIDI
+    // layout tables) which is required synchronously on first paint
+    chunkSizeWarningLimit: 2200,
+  },
 })

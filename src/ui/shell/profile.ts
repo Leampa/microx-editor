@@ -12,6 +12,9 @@
  * It never transmits anything to the synth and never implies a flash write.
  */
 
+import { parseSlots } from '../seq/types';
+import { downloadBlob } from '../download';
+
 export const FAVORITES_KEY = 'minix-sync:favorites';
 
 export interface FavoriteEntry {
@@ -76,29 +79,68 @@ export function exportWorkspace(): void {
   const now = new Date();
   const payload = { app: 'patch7a', kind: WORKSPACE_KIND, v: 2, exportedAt: now.toISOString(), keys };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `patch7a-workspace-${now.toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  downloadBlob(blob, `patch7a-workspace-${now.toISOString().slice(0, 10)}.json`);
+}
+
+/** remove only Patch7A-owned browser storage keys */
+export function clearWorkspaceStorage(): void {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && isWorkspaceKey(key)) keys.push(key);
+  }
+  for (const key of keys) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* storage may be unavailable — the reload fallback still works */
+    }
+  }
+}
+
+function validStoredJson(value: string): boolean {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validSlotsDocument(value: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 /** restore app keys from a workspace/profile file. Merges — never deletes keys the file does not mention. */
-export function importWorkspaceText(text: string): { restored: number } | null {
+export function importWorkspaceText(text: string): { restored: number; skipped: number } | null {
   try {
-    const raw = JSON.parse(text) as { kind?: string; keys?: Record<string, string> };
-    if ((raw.kind !== WORKSPACE_KIND && raw.kind !== LEGACY_PROFILE_KIND) || typeof raw.keys !== 'object' || !raw.keys) return null;
+    const raw = JSON.parse(text) as { kind?: string; keys?: unknown };
+    if ((raw.kind !== WORKSPACE_KIND && raw.kind !== LEGACY_PROFILE_KIND) || typeof raw.keys !== 'object' || !raw.keys || Array.isArray(raw.keys)) return null;
     let restored = 0;
-    for (const [k, v] of Object.entries(raw.keys)) {
-      if (!isWorkspaceKey(k) || typeof v !== 'string') continue;
+    let skipped = 0;
+    for (const [k, v] of Object.entries(raw.keys as Record<string, unknown>)) {
+      const valid = isWorkspaceKey(k)
+        && typeof v === 'string'
+        && v.length <= 2_000_000
+        && validStoredJson(v)
+        && (!k.endsWith('-slots') || validSlotsDocument(v));
+      if (!valid) {
+        skipped++;
+        continue;
+      }
       try {
-        localStorage.setItem(k, v);
+        localStorage.setItem(k, k.endsWith('-slots') ? JSON.stringify(parseSlots(v)) : v);
         restored++;
       } catch {
-        /* quota — skip */
+        skipped++;
       }
     }
-    return { restored };
+    return { restored, skipped };
   } catch {
     return null;
   }

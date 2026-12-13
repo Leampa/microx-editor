@@ -127,6 +127,7 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
             : 'read-only — synth is not in a combi mode'}
         </span>
       </div>
+      <div className="combi-table-wrap">
       <table className="combi-table">
         <thead>
           <tr>
@@ -285,6 +286,7 @@ export default function CombiModule({ combi, library, live, editLive, onTimbreEd
           })}
         </tbody>
       </table>
+      </div>
       <p className="dim combi-foot">
         ch = MIDI channel (Gbl = global); st: INT plays, Off mutes, EXT/EX2 drive external gear; arp = arpeggiator assignment.
         {editLive

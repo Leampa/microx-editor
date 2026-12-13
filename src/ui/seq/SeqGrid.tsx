@@ -144,27 +144,29 @@ export function SeqGrid({
   }, [clampTop]);
 
   // when every note sits outside the window (lane switch, loaded slot), recenter on the content
-  const contentCenter = useCallback((): { lo: number; hi: number } | null => {
+  const contentCenter = useCallback((): { lo: number; hi: number; idxs: number[] } | null => {
     let lo = rowCountTotal, hi = -1, n = 0;
+    const idxs: number[] = [];
     const scan = (ev: Record<number, { note: number }[]>) => {
       for (const list of Object.values(ev)) for (const x of list) {
         const i = noteIdx.get(x.note);
         if (i == null) continue; // content note not renderable in this row set
         if (i < lo) lo = i;
         if (i > hi) hi = i;
+        idxs.push(i);
         n++;
       }
     };
     scan(pattern.events);
     for (const gl of ghostLanes) scan(gl.events);
-    return n ? { lo, hi } : null;
+    return n ? { lo, hi, idxs } : null;
   }, [pattern.events, ghostLanes, noteIdx, rowCountTotal]);
   useEffect(() => {
     const c = contentCenter();
     if (!c) return;
     setTopIdx((t) => {
       const tt = clampTop(t);
-      if (c.hi <= tt + visRows - 1 && c.lo >= tt) return tt; // something already visible — don't steal the view
+      if (c.idxs.some((i) => i >= tt && i <= tt + visRows - 1)) return tt; // any note visible — never steal the user's scroll
       return clampTop(Math.round((c.hi + c.lo) / 2 - visRows / 2));
     });
   }, [contentCenter, visRows, clampTop]);
@@ -375,9 +377,11 @@ export function SeqGrid({
       </div>
       </div>
       <div className="seq-gridnav" title="register view — click to jump; the wheel scrolls the map">
+        <button type="button" className="seq-navoct" title="view one octave higher" onClick={() => setTopIdx((t) => clampTop(t - 12))}>▲</button>
         <div className="seq-navtrack" onClick={navJump}>
           <div className="seq-navthumb" style={{ top: `${(top / Math.max(1, rowCountTotal)) * 100}%`, height: `${Math.min(100, (visRows / Math.max(1, rowCountTotal)) * 100)}%` }} />
         </div>
+        <button type="button" className="seq-navoct" title="view one octave lower" onClick={() => setTopIdx((t) => clampTop(t + 12))}>▼</button>
         <button
           type="button"
           className="seq-navfit"

@@ -283,7 +283,6 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   padding: 0 0.2em;
   box-shadow: 0 0 5px var(--lcd-glow, rgba(255, 190, 90, 0.45));
 }
-.classic-funit { opacity: 0.75; font-weight: 400; font-size: 0.9em; }
 .classic-readonly-note {
   opacity: 0.7;
   font-weight: 400;
@@ -408,7 +407,6 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   box-shadow: 0 0 7px var(--lcd-glow, rgba(255, 190, 90, 0.45));
 }
 .classic-menu-item:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96); outline-offset: -2px; }
-.classic-menu-item .classic-menu-idx { opacity: 0.75; margin-right: 0.5em; font-weight: 400; }
 
 /* --- hardware-style panel strip below the LCD ------------------------------------------- */
 
@@ -542,7 +540,7 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   cursor: pointer;
 }
 .classic-corner-label {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.045em;
   line-height: 1;
@@ -604,7 +602,7 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
   border: none;
   background: none;
   color: #c9c9cf;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   cursor: pointer;
   border-radius: 50%;
@@ -644,4 +642,28 @@ button.lcd-tab:focus-visible { outline: 1px dashed var(--lcd-fg-bright, #ffdc96)
 
 @media (max-width: 380px) {
   .classic-dial-param { display: none; }
+}
+/* hardware-style ghosting for unavailable OSC2-chain entries + system views (Lote H) */
+.classic-menu-item.ghosted {
+  opacity: 0.38;
+  border-style: dashed;
+  text-decoration: none;
+}
+.classic-ghosted {
+  opacity: 0.45;
+}
+.classic-ghosted input, .classic-ghosted select, .classic-ghosted button {
+  pointer-events: none;
+}
+.classic-ghost-note {
+  margin-bottom: 4px;
+}
+.classic-viewonly-tag {
+  font-size: 0.72em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  opacity: 0.85;
 }

@@ -31,11 +31,17 @@ export class SeqMetronome {
     return this.ctx;
   }
 
+  /** create/resume the context inside a user gesture so the first click does not block playback */
+  prime(): void {
+    this.ensure();
+  }
+
   /**
    * Schedule a click. `perfAt`/`perfNow` are milliseconds on the performance clock;
    * `accent` marks the bar downbeat (higher + louder), plain beats are softer.
    */
   click(perfAt: number, perfNow: number, accent: boolean): void {
+    if (perfAt < perfNow - 50) return;
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime + Math.max(0, (perfAt - perfNow) / 1000);

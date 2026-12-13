@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Knob } from '../design/Knob';
 import { PatchEditor } from '../../core/editor';
@@ -6,10 +6,12 @@ import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { editBufferDump, type Library } from '../../core/library';
 import type { Patch } from '../../core/model';
 import { Fn, Mode, parseDump, splitSyx } from '../../core/sysex';
-import { ModuleGrid, type ModuleDef } from '../system/ModuleGrid';
-import { InfoButton } from '../system/controls';
+import { ModuleGrid, type ModuleDef } from '../design/ModuleGrid';
+import { InfoButton } from '../design/InfoButton';
 import Librarian from '../Librarian';
-import ArpPatternViewer from '../arp/ArpPatternViewer';
+
+const ArpPatternViewer = lazy(() => import('../arp/ArpPatternViewer'));
+
 import { arpFromPatch, arpProgramValueFromUserIndex, arpProgramValueLabel, arpUserIndexFromProgramValue, diffArpPatterns, type ArpParamUpdate } from '../../core/arp';
 import { FxSuite, SpecModule, useEditorVersion } from './fields';
 import PerfCcRail from './PerfCcRail';
@@ -19,12 +21,16 @@ import { StepSequencer } from '../seq/StepSequencer';
 import CombiModule from './CombiModule';
 import { combiTimbres, timbreEffectiveChannel, type CombiArpGroup } from '../../core/combi';
 import { getRaw } from '../../core/fields';
-import { drumKitName, drumKitRows } from '../../core/drumkits';
+import { useDrumKits } from './useDrumKits';
+import { programAvailability } from '../../core/availability';
+import GlobalModule from './GlobalModule';
+import MultiModule from './MultiModule';
 import type { SeqHost } from '../seq/engine';
 import '../seq/seq.css';
 import { VizPanel } from '../viz/ParameterVisualizer';
 import { FilterVizBlock, AmpVizBlock, ModVizBlock } from '../viz/moduleViz';
 import './modern.css';
+import { downloadBlob } from '../download';
 
 /** localStorage key for the modern module layout — v2 applies the signal-flow order */
 export const MODERN_LAYOUT_KEY = 'modern-v2';
@@ -66,6 +72,8 @@ export interface ModernWorkspaceProps {
   library: Library | null;
   libraryLoading: boolean;
   libraryError: string;
+  libraryWarning?: string;
+  demoMode?: boolean;
   onLoadLibrary: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onSendToSynth: (p: Patch) => void;
@@ -73,6 +81,21 @@ export interface ModernWorkspaceProps {
   deviceMode?: string;
   /** live combination edit buffer mirror (null unless the synth is in a combi mode) */
   combi?: Patch | null;
+  /** decoded GLOBAL dump source — synth read takes priority, library/backup is the fallback */
+  globalPatch?: Patch | null;
+  /** live MODE AND STATE reply — carries the MIDI/global flags absent from the GLOBAL dump */
+  globalModeState?: Uint8Array | null;
+  /** provenance label for the global data ("backup file" / "synth (read HH:MM)") */
+  globalSource?: string | null;
+  /** read-only GLOBAL dump request — present only when connected */
+  onReadGlobal?: () => void;
+  globalWrite?: {
+    canWrite: boolean;
+    write: (edits: Partial<Record<import('../../core/globalEdit').GlobalEditKey, number>>, baseline: Uint8Array) => Promise<import('../../midi/globalWrite').GlobalWriteResult>;
+    restore: () => Promise<import('../../midi/globalWrite').GlobalWriteResult>;
+    hasPrevious: boolean;
+    previousAt: number | null;
+  };
   /** connected && synth confirmed in COMBI PLAY/EDIT — timbre edits transmit */
   combiLive?: boolean;
   /** connected && synth confirmed in COMBI EDIT — TABLE 2 timbre params unlock */
@@ -209,12 +232,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     if (!editor || editor.patch.kind !== 'program') return;
     const bytes = editBufferDump(editor.patch, 0);
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
     const safeName = (editorName.trim() || 'program').replace(/[\\/:*?"<>|]+/g, '_');
-    a.download = `${safeName}.syx`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadBlob(blob, `${safeName}.syx`);
   };
 
   const importEditorSyx = async (file: File) => {
@@ -276,13 +295,14 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const drumKitNo = editor && editor.patch.kind === 'program' && oscModeField && hiSampleField && editor.getField(oscModeField) === 2
     ? editor.getField(hiSampleField)
     : null;
+  const drumKits = useDrumKits();
   // memoized: a fresh object every render would invalidate SeqGrid's row map and
   // reset its scroll position on every repaint
   const seqDrumKit = useMemo(
-    () => (drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
-      ? { name: drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKitRows(drumKitNo) }
+    () => (drumKits && drumKitNo != null && drumKitNo >= 0 && drumKitNo < 40
+      ? { name: drumKits.drumKitName(drumKitNo) ?? `kit ${drumKitNo}`, rows: drumKits.drumKitRows(drumKitNo) }
       : null),
-    [drumKitNo],
+    [drumKitNo, drumKits],
   );
 
   // Per-lane drum maps in COMBI mode: lane channel → timbre → its program →
@@ -293,9 +313,9 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   const combiTimbs = useMemo(() => (props.combi ? combiTimbres(props.combi.data) : null), [props.combi]);
   const libraryPrograms = useMemo(() => library?.patches.filter((p) => p.kind === 'program' && p.index != null) ?? [], [library]);
   const combiLaneKits = useMemo(() => {
-    if (!combiTimbs || !oscModeField || !hiSampleField) return null;
+    if (!combiTimbs || !oscModeField || !hiSampleField || !drumKits) return null;
     const globalCh = props.seqChannel ?? 0;
-    const kits = new Map<number, { name: string; rows: ReturnType<typeof drumKitRows> }>();
+    const kits = new Map<number, { name: string; rows: ReturnType<NonNullable<typeof drumKits>['drumKitRows']> }>();
     for (const t of combiTimbs) {
       if (t.status === 1 || t.programBank > 4) continue; // Off timbre / G-g(d) programs aren't in the backup
       const ch = timbreEffectiveChannel(t, globalCh);
@@ -303,10 +323,10 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       const prog = libraryPrograms.find((p) => p.index === t.programBank * 128 + t.programNo);
       if (!prog || getRaw(prog.data, oscModeField) !== 2) continue;
       const kit = getRaw(prog.data, hiSampleField);
-      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKitName(kit) ?? `kit ${kit}`, rows: drumKitRows(kit) });
+      if (kit >= 0 && kit < 40) kits.set(ch, { name: drumKits.drumKitName(kit) ?? `kit ${kit}`, rows: drumKits.drumKitRows(kit) });
     }
     return kits;
-  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField]);
+  }, [combiTimbs, libraryPrograms, props.seqChannel, oscModeField, hiSampleField, drumKits]);
   const drumKitForLane = useCallback(
     (lane: { ch?: number }) => {
       if (!combiLaneKits) return seqDrumKit;
@@ -366,6 +386,18 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
   }, [editor, arpSwitchField, arpLatchField]);
 
   const programEditor = editor?.patch.kind === 'program';
+  const chainAvail = editor && programEditor ? programAvailability(editor.data) : null;
+  const chainOscModeField = params.find((f) => f.name === 'OSCILLATOR MODE' && f.section === 'COMMON PARAMETERS');
+  /** banner + escape hatch rendered inside chain-disabled modules — stays interactive, only the controls are inert */
+  const chainDisabledNote = (reason: string) => (
+    <div className="chain-disabled-note" role="note">
+      <span className="chain-disabled-badge">unused</span>
+      <span className="chain-disabled-text">{reason}</span>
+      {editor && chainOscModeField && (
+        <button type="button" className="chain-enable" onClick={() => editor.setField(chainOscModeField, 1)}>Switch to Double</button>
+      )}
+    </div>
+  );
 
   const modules: ModuleDef[] = [
     {
@@ -393,7 +425,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
             <input
               ref={patchFileRef}
               type="file"
-              accept=".syx,.mid,.midi,.sysex"
+              accept=".syx,.sysex"
               className="mx-sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -440,7 +472,17 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
-      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} demoMode={props.demoMode} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+    },
+    {
+      id: 'global', title: 'Global', subtitle: props.globalSource ?? 'no data', narrow: false,
+      info: 'Read-only view of the GLOBAL dump: master tune, transpose, velocity curve, foot controller assigns, auto-arp, user scales and category names. GLOBAL has no PARAMETER CHANGE in the MIDI protocol — editing requires a whole-dump write that is not yet hardware-verified, so nothing here transmits.',
+      render: () => <GlobalModule globalPatch={props.globalPatch ?? null} source={props.globalSource ?? null} onReadGlobal={props.onReadGlobal} connected={props.connected} write={props.globalWrite} demo={props.demoMode} modeState={props.globalModeState ?? null} />,
+    },
+    {
+      id: 'multi', title: 'Multi', subtitle: 'view-only', narrow: false, defaultHidden: false,
+      info: 'Read-only view of a MULTI from the library (or the live current multi when the synth is in MULTI mode): 16 tracks with program, channel, status, volume, pan, key/velocity zones and bus. MULTI edits require MULTI mode and are intentionally not forced — use the panel.',
+      render: () => <MultiModule library={props.library} liveMulti={null} />,
     },
     {
       id: 'joystick', title: 'Joystick / XY', narrow: true,
@@ -460,7 +502,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'osc2', title: 'Oscillator 2',
       info: 'Oscillator 2 is available when the COMMON voice mode uses both oscillators. Pitch modulation lives in the Modulation module.',
-      render: () => editor ? <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /> : <EmptyEditor />,
+      render: () => editor ? (
+        chainAvail && !chainAvail.osc2 ? (
+          <div className="chain-disabled" aria-disabled="true">
+            {chainDisabledNote(chainAvail.reasons.osc2!)}
+            {/* inert: controls unreachable by click AND keyboard while the chain is unused */}
+            <div inert><SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} /></div>
+          </div>
+        ) : <SpecModule editor={editor} sections={group('OSCILLATOR 2', 'OSCILLATOR 2 PITCH')} />
+      ) : <EmptyEditor />,
     },
     {
       id: 'filter1', title: 'Filter 1',
@@ -474,10 +524,20 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     {
       id: 'filter2', title: 'Filter 2',
       render: () => editor ? (
-        <div>
-          <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
-          <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
-        </div>
+        chainAvail && !chainAvail.filter2 ? (
+          <div className="chain-disabled" aria-disabled="true">
+            {chainDisabledNote(chainAvail.reasons.filter2!)}
+            <div inert>
+              <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
+              <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
+            </div>
+          </div>
+        ) : (
+          <div>
+            <VizPanel moduleId="filter2"><FilterVizBlock editor={editor} osc={2} /></VizPanel>
+            <SpecModule editor={editor} sections={group('OSCILLATOR 2 FILTER', 'OSCILLATOR 2 FILTER A', 'OSCILLATOR 2 FILTER B', 'OSCILLATOR 2 FILTER EG', 'OSCILLATOR 2 FILTER KEYBOARD TRACK')} />
+          </div>
+        )
       ) : <EmptyEditor />,
     },
     {
@@ -485,7 +545,15 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
       render: () => editor ? (
         <div>
           <VizPanel moduleId="amp"><AmpVizBlock editor={editor} /></VizPanel>
-          <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT', 'OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} />
+          <SpecModule editor={editor} sections={group('OSCILLATOR 1 AMPLIFIER', 'OSCILLATOR 1 AMPLIFIER EG', 'OSCILLATOR 1 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 1 OUTPUT')} />
+          {chainAvail && !chainAvail.amp2 ? (
+            <div className="chain-disabled" aria-disabled="true">
+              {chainDisabledNote(chainAvail.reasons.amp2!)}
+              <div inert><SpecModule editor={editor} sections={group('OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} /></div>
+            </div>
+          ) : (
+            <SpecModule editor={editor} sections={group('OSCILLATOR 2 AMPLIFIER', 'OSCILLATOR 2 AMPLIFIER EG', 'OSCILLATOR 2 AMPLIFIER KEYBOARD TRACK', 'OSCILLATOR 2 OUTPUT')} />
+          )}
         </div>
       ) : <EmptyEditor />,
     },
@@ -578,6 +646,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               <span className="dim">user-pattern grid edits stay offline; auto assign only changes which pattern the program plays, in RAM</span>
             )}
           </div>
+          <Suspense fallback={<p className="dim">loading arp grid…</p>}>
           <ArpPatternViewer
             patch={arpPatch}
             onPatchChange={setArpPatch}
@@ -603,6 +672,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               viewedPatternLabel: `U${String(arpPatch.index ?? 0).padStart(3, '0')}`,
             }}
           />
+          </Suspense>
         </div>
       ) : <p className="dim">Load a backup in the Librarian module to inspect the 251 stored arp patterns.</p>,
     },
@@ -669,7 +739,7 @@ COMBI  lane A ──► ch1 ──► timbre1 (e.g. EP)
   return (
     <div className="modern-wrap">
       <div className="modern-main">
-        {props.sessionRestore && !editor && (
+        {props.sessionRestore && (
           <div className="session-restore" role="region" aria-label="Unsaved browser session">
             <span className="session-restore-text">
               <strong>Unsaved edits</strong> from {new Date(props.sessionRestore.savedAt).toLocaleString()} (patch <strong>{props.sessionRestore.name || 'unnamed'}</strong>)

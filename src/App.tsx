@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MidiLink, requestReply, type MidiPortInfo } from './midi/link';
 import { DEVICE_INQUIRY_REQUEST, parseDeviceInquiry, GEOMETRY, type DeviceIdentity } from './core/device';
 import { req, parseDump, Fn, arpParameterChange } from './core/sysex';
 import { patchName, patchesEqual, type Patch } from './core/model';
 import { SPEC } from './core/spec';
 import { runBackup, type BackupStepProgress, type BackupResult } from './midi/session';
+import { writeGlobal, writeGlobalBytes, type GlobalWriteResult } from './midi/globalWrite';
+import type { GlobalEditKey } from './core/globalEdit';
 import { PatchEditor } from './core/editor';
 import { attachLiveSync, parseParamChange } from './midi/sync';
 import {
@@ -15,7 +17,7 @@ import {
 import { ensureMode, ensureProgEdit, modeFromState, modeLabel } from './midi/mode';
 import { Mode } from './core/sysex';
 import ModernWorkspace from './ui/modern/ModernWorkspace';
-import { ClassicMode } from './ui/classic';
+const ClassicMode = lazy(() => import('./ui/classic').then((m) => ({ default: m.ClassicMode })));
 import { useBackupLibrary } from './ui/useBackupLibrary';
 import { editBufferDump } from './core/library';
 import type { ArpParamUpdate } from './core/arp';
@@ -25,7 +27,10 @@ import { SettingsModal, type SettingsSection } from './ui/shell/SettingsModal';
 import { useToasts, ToastStack } from './ui/shell/Toasts';
 import { getPrefs } from './ui/shell/prefs';
 import { clearSessionSnapshot, loadSessionSnapshot, saveSessionSnapshot, sessionSnapshotBytes } from './ui/shell/session';
+import { ErrorBoundary } from './ui/shell/ErrorBoundary';
+import { downloadBlob } from './ui/download';
 import { buildDemoLibrary } from './ui/demo/demoData';
+import { reconnectPlan, autosaveAllowed, canEnterDemo, createLatestGuard, createToastDeduper, hasDemoDeepLink, sessionRestoreVisible, shouldAutoConnect } from './ui/shell/flow';
 import './ui/shell/shell.css';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +41,6 @@ const hex = (data: Uint8Array, max = 64): string =>
 
 interface LogEntry { at: string; text: string; kind: 'info' | 'ok' | 'err' | 'tx' | 'rx' }
 
-type Stage = 'unsupported' | 'idle' | 'enabled' | 'identified';
 
 const microxName = (name: string) => /micro\s*x|x50/i.test(name);
 
@@ -46,21 +50,33 @@ export default function App() {
   const monitorUnsubRef = useRef<(() => void) | null>(null);
   const refreshRef = useRef<((pc?: number) => void) | null>(null);
   const backingUpRef = useRef(false);
+  const backupAbortRef = useRef<AbortController | null>(null);
+  const backupLockLogRef = useRef(false);
   const pcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dQueueRef = useRef(new Map<string, { pattern: number; update: ArpParamUpdate }>());
   const arp6dTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const arp6dLastLogRef = useRef(0);
   const connectingRef = useRef(false);
+  const demoEntryGuardRef = useRef(false);
   const enableErrorRef = useRef('');
   const editorRef = useRef<PatchEditor | null>(null);
+  const errorToastDedupeRef = useRef(createToastDeduper(() => Date.now()));
+  const openGuardRef = useRef(createLatestGuard());
+  const disconnectedRef = useRef(false);
+  const [disconnected, setDisconnected] = useState(false);
   const link = linkRef.current;
-  const [stage, setStage] = useState<Stage>(MidiLink.supported() ? 'idle' : 'unsupported');
+  const midiSupported = MidiLink.supported();
   const [inputs, setInputs] = useState<MidiPortInfo[]>([]);
   const [outputs, setOutputs] = useState<MidiPortInfo[]>([]);
   const [inId, setInId] = useState('');
   const [outId, setOutId] = useState('');
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
+  const identityRef = useRef<DeviceIdentity | null>(null);
   const [program, setProgram] = useState<Patch | null>(null);
+  const programRef = useRef<Patch | null>(null);
+  const panelMirrorEditorRef = useRef(false);
+  const [globalData, setGlobalData] = useState<{ patch: Patch; source: 'synth'; at: number } | null>(null);
+  const [lastGlobalPrevious, setLastGlobalPrevious] = useState<{ bytes: Uint8Array; at: number } | null>(null);
   const [modeState, setModeState] = useState<Uint8Array | null>(null);
   const [livePatchName, setLivePatchName] = useState<string | null>(null);
   const [activeCombi, setActiveCombi] = useState<Patch | null>(null);
@@ -78,6 +94,9 @@ export default function App() {
   const [noteOffEvents, setNoteOffEvents] = useState<{ id: number; note: number; channel: number; at: number; perfAt: number }[]>([]);
   const nrpnSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const pendingPcRef = useRef<number | null>(null);
+  const pendingPanelDumpRef = useRef<Uint8Array | null>(null);
+  const panelDumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPanelDumpAtRef = useRef(0);
   const bankSelRef = useRef<{ msb: number | null; lsb: number | null }>({ msb: null, lsb: null });
   const livePatchModeRef = useRef<number | null>(null);
   const activeCombiRef = useRef<Patch | null>(null);
@@ -92,18 +111,23 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
   const [sessionSnapshot, setSessionSnapshot] = useState(() => loadSessionSnapshot());
   const [sessionBannerDismissed, setSessionBannerDismissed] = useState(false);
-  const [demoActive, setDemoActive] = useState(false);
+  const [sessionRestored, setSessionRestored] = useState(false);
   const backupLib = useBackupLibrary();
+  const demoActive = backupLib.source === 'demo';
   // host for the step sequencer: raw channel messages only, swallowed while offline
   const seqHost = useMemo(() => ({
-    send: (bytes: Uint8Array) => { try { if (identity) link.send(bytes); } catch { /* offline — playback stays silent */ } },
+    send: (bytes: Uint8Array, at?: number) => { try { if (identity) link.send(bytes, at); } catch { /* offline — playback stays silent */ } },
     now: () => performance.now(),
   }), [identity, link]);
   const { toasts, push: toast, dismiss: dismissToast } = useToasts();
   const [, forceRender] = useReducer((x: number) => x + 1, 0);
 
-  const say = (text: string, kind: LogEntry['kind'] = 'info') =>
+  const say = (text: string, kind: LogEntry['kind'] = 'info') => {
     setLog((l) => [...l.slice(-200), { at: new Date().toLocaleTimeString(), text, kind }]);
+    if (kind === 'err' && errorToastDedupeRef.current(text)) {
+      toast(text.length > 140 ? `${text.slice(0, 137)}…` : text, 'err');
+    }
+  };
 
   const enable = async (): Promise<{ inId: string; outId: string; ins: MidiPortInfo[]; outs: MidiPortInfo[] } | null> => {
     try {
@@ -138,7 +162,6 @@ export default function App() {
       }
       if (chosenIn) setInId(chosenIn);
       if (chosenOut) setOutId(chosenOut);
-      setStage('enabled');
       say(`MIDI enabled: ${ins.length} inputs, ${outs.length} outputs`, 'ok');
       enableErrorRef.current = '';
       return { inId: chosenIn, outId: chosenOut, ins, outs };
@@ -203,15 +226,75 @@ export default function App() {
             setPerfCC((m) => (m[num] === val ? m : { ...m, [num]: val }));
           }
         }
-        // panel program change: the dial in PLAY swaps the whole edit buffer — mirror it
-        // once the dial stops (debounced). Essential for dead-screen units: the web IS the display.
+        // Channel PC is only a fallback program-change signal. On the microX the panel
+        // can emit spontaneous func-40 dumps for the same selection (hardware-verified);
+        // if both appear together, the dump mirror must win because the fallback refresh may attach live sync.
         if ((data[0]! & 0xf0) === 0xc0) {
           pendingPcRef.current = data[1]!;
+          say(`panel PC received (program ${data[1]! + 1}) — debouncing fallback refresh`, 'rx');
           if (pcTimerRef.current) clearTimeout(pcTimerRef.current);
           pcTimerRef.current = setTimeout(() => {
+            const pc = pendingPcRef.current ?? undefined;
+            pendingPcRef.current = null;
+            if (backingUpRef.current) {
+              if (!backupLockLogRef.current) {
+                backupLockLogRef.current = true;
+                say('panel program-change refresh deferred — backup in progress', 'info');
+              }
+              return;
+            }
+            if (Date.now() - lastPanelDumpAtRef.current < 1800) {
+              say('panel PC fallback skipped — func 0x40 mirror owns this program change', 'info');
+              return;
+            }
+            if (editorRef.current?.dirty) toast('Program changed on the synth — your unsaved local edits were replaced', 'warn');
             say('program changed from the panel — re-reading the edit buffer', 'info');
-            refreshRef.current?.(pendingPcRef.current ?? undefined);
+            refreshRef.current?.(pc);
           }, 700);
+        }
+        // Panel program changes on the microX spontaneously dump the edit buffer
+        // (func 0x40, hardware-verified 2026-12-12); a channel PC may accompany it.
+        // Mirror the dump directly once the dial
+        // burst settles. Crucially this must NOT force PROG EDIT:
+        // the microX discards program changes while parked in EDIT, so yanking the mode
+        // would break the very dial browsing the user is doing. The editor opens locally.
+        // Our own current-program requests are suppressed by timestamp or every refresh
+        // would retrigger itself.
+        if (data.length > 5 && data[0] === 0xf0 && data[4] === Fn.CurrentProgramDump) {
+          const solicitedAt = link.lastRequestAtByFn.get(Fn.CurrentProgramDumpRequest) ?? 0;
+          if (Date.now() - solicitedAt >= 2500) {
+            lastPanelDumpAtRef.current = Date.now();
+            say(`spontaneous current-program dump seen (${data.length} wire bytes) — debouncing mirror`, 'rx');
+            pendingPanelDumpRef.current = data.slice();
+            if (panelDumpTimerRef.current) clearTimeout(panelDumpTimerRef.current);
+            panelDumpTimerRef.current = setTimeout(() => {
+              panelDumpTimerRef.current = null;
+              const dumpMsg = pendingPanelDumpRef.current;
+              pendingPanelDumpRef.current = null;
+              if (!dumpMsg) return;
+              if (backingUpRef.current) {
+                if (!backupLockLogRef.current) {
+                  backupLockLogRef.current = true;
+                  say('panel program-change mirror deferred — backup in progress', 'info');
+                }
+                return;
+              }
+              try {
+                const dump = parseDump(dumpMsg);
+                if (dump.data.length !== SPEC.tables.program.size) {
+                  say(`panel mirror skipped: spontaneous dump decodes to ${dump.data.length} bytes, expected ${SPEC.tables.program.size}`, 'err');
+                  return;
+                }
+                const p: Patch = { kind: 'program', index: null, data: dump.data };
+                setProgram(p);
+                if (editorRef.current?.dirty) toast('Program changed on the synth — your unsaved local edits were replaced', 'warn');
+                say(`program changed from the panel — mirroring “${patchName(p)}” locally (mode untouched)`, 'info');
+                void openPatchInEditor(p, identityRef.current, { localOnly: true, panelMirror: true });
+              } catch (e) {
+                say(`panel mirror skipped: unparseable spontaneous dump (${(e as Error).message})`, 'err');
+              }
+            }, 700);
+          }
         }
         // Panel-side combi edits (func 41 in a combi mode): mirror the timbre params we
         // display into activeCombi. TABLE 5 numbers timbres 0-7 in COMBI PLAY; TABLE 2
@@ -255,10 +338,10 @@ export default function App() {
     setBusy(true);
     say('TX device inquiry', 'tx');
     try {
-      const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000);
+      const reply = await requestReply(link, DEVICE_INQUIRY_REQUEST, (m) => parseDeviceInquiry(m) !== null, 3000, { retries: 1, retryDelayMs: 400 });
       const id = parseDeviceInquiry(reply)!;
+      identityRef.current = id;
       setIdentity(id);
-      setStage('identified');
       const g = GEOMETRY[id.model];
       say(`RX inquiry reply: ${id.model} (member 0x${id.memberCode.toString(16)}), firmware ${id.version}, global ch ${id.channel + 1}`, 'ok');
       say(`geometry: ${g.programSlots} programs in ${g.programBanks} banks, ext.control ${g.hasExtControl ? 'yes' : 'no'}`, 'info');
@@ -277,7 +360,7 @@ export default function App() {
     const ch = id.channel;
     say(`TX mode/state request (ch ${ch + 1})`, 'tx');
     try {
-      const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000);
+      const reply = await requestReply(link, req.modeState(ch), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 2000, { retries: 1, retryDelayMs: 400 });
       setModeState(reply);
       say(`RX mode & state: ${hex(reply)}`, 'rx');
       const mode = modeFromState(reply);
@@ -297,7 +380,7 @@ export default function App() {
     const ch = id.channel;
     say(`TX current program dump request (ch ${ch + 1})`, 'tx');
     try {
-      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000, { retries: 1, retryDelayMs: 400 });
       const dump = parseDump(reply);
       const expected = SPEC.tables.program.size;
       const p: Patch = { kind: 'program', index: null, data: dump.data };
@@ -319,20 +402,44 @@ export default function App() {
   };
 
 
+  const attachProgramSync = (ed: PatchEditor, id: DeviceIdentity): (() => void) => {
+    // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
+    const lastLog = new Map<string, number>();
+    return attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
+      onError: (e) => say(`transmit error: ${e.message}`, 'err'),
+      onRemote: (pc, fields) => {
+        const key = `${pc.id},${pc.sub}`;
+        const now = Date.now();
+        if (now - (lastLog.get(key) ?? 0) > 400) {
+          lastLog.set(key, now);
+          say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
+        }
+      },
+      onRemoteEffect: (pc, slot, param) => {
+        const key = `fx:${slot}:${pc.sub}`;
+        const now = Date.now();
+        if (now - (lastLog.get(key) ?? 0) > 400) {
+          lastLog.set(key, now);
+          say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
+        }
+      },
+      onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
+    });
+  };
 
-  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean }): Promise<boolean> => {
+  const openPatchInEditor = async (p: Patch, id: DeviceIdentity | null = identity, opts?: { respectForeignMode?: boolean; localOnly?: boolean; panelMirror?: boolean }): Promise<boolean> => {
     // the workspace is the program editor — combis/multis would render as garbage fields
     if (p.kind !== 'program') {
       say(`the editor is program-only — use → synth to load the ${p.kind} into its edit buffer (it stays silent until you switch modes on the panel)`, 'info');
       return false;
     }
-    // drop the previous editor's inbound listener before attaching a new one —
-    // it lives on the shared MidiLink and would otherwise leak and double-apply
-    syncUnsubRef.current?.();
-    syncUnsubRef.current = null;
+    // latest-wins: a concurrent open (double-clicking two librarian patches) supersedes
+    // this one — superseded calls bail out after every await and never swap state
+    const token = openGuardRef.current.begin();
     const ed = new PatchEditor(p);
     let live = false;
-    if (id) {
+    let attachedSync: (() => void) | null = null;
+    if (id && !opts?.localOnly) {
       // Respect the user's mode: inspecting a program (librarian edit / connect probe)
       // must not yank the synth out of COMBI/MULTI into PROG EDIT.
       let skipLive = false;
@@ -347,47 +454,44 @@ export default function App() {
           }
         } catch { /* can't tell — try live sync anyway */ }
       }
+      if (!token.isCurrent()) return false;
       if (!skipLive) {
       // Hardware-validated: func 41 writes are NAC'd unless the synth is truly in the
       // matching EDIT mode. ACK alone is not proof — ensureProgEdit re-reads MODE & STATE.
       say('checking synth mode before enabling live edit…', 'info');
-      const result = await ensureProgEdit(link, id.channel);
-      if (result.ok) {
-        live = true;
-        say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
-        // throttle per-field remote logging: a knob sweep emits dozens of func 41 messages
-        const lastLog = new Map<string, number>();
-        syncUnsubRef.current = attachLiveSync(ed, link, id.channel, Mode.ProgEdit, {
-          onError: (e) => say(`transmit error: ${e.message}`, 'err'),
-          onRemote: (pc, fields) => {
-            const key = `${pc.id},${pc.sub}`;
-            const now = Date.now();
-            if (now - (lastLog.get(key) ?? 0) > 400) {
-              lastLog.set(key, now);
-              say(`synth → ${fields[0]!.name} = ${pc.value}`, 'rx');
-            }
-          },
-          onRemoteEffect: (pc, slot, param) => {
-            const key = `fx:${slot}:${pc.sub}`;
-            const now = Date.now();
-            if (now - (lastLog.get(key) ?? 0) > 400) {
-              lastLog.set(key, now);
-              say(`synth → ${slot.toUpperCase()} ${param.name} = ${pc.value}`, 'rx');
-            }
-          },
-          onUnhandled: (pc) => say(`synth sent unmapped parameter ${pc.id},${pc.sub} = ${pc.value}`, 'rx'),
-        });
-      } else {
-        say(
-          `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
-          'err',
-        );
+      // own the wire across mode verification + sync attach so polls cannot interleave
+      const release = link.hold();
+      try {
+        const result = await ensureProgEdit(link, id.channel);
+        if (!token.isCurrent()) return false;
+        if (result.ok) {
+          live = true;
+          say(`synth confirmed in PROG EDIT${result.already ? ' (already there)' : ` after ${result.attempts} attempt(s)`} — live sync is bidirectional`, 'ok');
+          attachedSync = attachProgramSync(ed, id);
+        } else {
+          say(
+            `live edit disabled: synth is still ${modeLabel(result.mode)}. On the panel, use PROGRAM [A], then hold MENU/OK and press PAGE+ once; then press refresh. (${result.error ?? 'mode not confirmed'})`,
+            'err',
+          );
+        }
+      } finally {
+        release();
       }
       }
     }
+    if (!token.isCurrent()) {
+      // superseded while awaiting — drop whatever this call attached, touch nothing
+      attachedSync?.();
+      return false;
+    }
+    // atomic swap: the old editor stays live-synced until the new one is ready,
+    // then the unsubscribe + attach + state swap happen in one synchronous block
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = attachedSync;
+    panelMirrorEditorRef.current = opts?.panelMirror === true;
     setEditor(ed);
     setLiveSync(live);
-    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
+    say(`editor open — edits ${live ? 'sync live both ways with the edit buffer' : opts?.localOnly && id ? 'stay local while the synth browses in PLAY — press refresh for live sync' : id ? 'are local until PROG EDIT is confirmed' : 'are local (no synth connected)'}`, live ? 'ok' : 'info');
     return live;
   };
 
@@ -422,9 +526,18 @@ export default function App() {
   // re-dump the synth's edit buffer and reload the editor — use after changing patches on the synth
   const refreshEditor = async (reselectPc?: number) => {
     if (!identity) return;
+    if (backingUpRef.current) {
+      if (!backupLockLogRef.current) {
+        backupLockLogRef.current = true;
+        say('editor refresh deferred — backup in progress', 'info');
+      }
+      return;
+    }
     setBusy(true);
+    const releaseLink = link.hold();
     try {
       const ch = identity.channel;
+      let panelPcInProgPlay = false;
       if (reselectPc != null) {
         // A PC can mean two things: a program change in PROG, or a *combination* change
         // after the user pressed COMBI on the panel. Check the real mode FIRST — if the
@@ -456,17 +569,20 @@ export default function App() {
           link.send(new Uint8Array([0xc0 | ch, reselectPc & 0x7f]));
           await sleep(toPlay.ok ? 450 : 800); // if still stuck in EDIT the PC is discarded; settle longer
         }
-        // ProgPlay: the PC already committed on the synth — nothing to re-drive.
+        // ProgPlay: the PC already committed on the synth — nothing to re-drive, and
+        // the user is browsing in PLAY, so the refreshed editor must stay local-only.
+        panelPcInProgPlay = mode === Mode.ProgPlay;
       }
-      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000);
+      const reply = await requestReply(link, req.currentProgram(ch), (m) => m.length > 5 && m[4] === Fn.CurrentProgramDump, 3000, { retries: 1, retryDelayMs: 400 });
       const dump = parseDump(reply);
       const p: Patch = { kind: 'program', index: null, data: dump.data };
       setProgram(p);
-      await openPatchInEditor(p); // verifies/re-enters ProgEdit — the synth drops to Play on patch change
+      await openPatchInEditor(p, identity, { localOnly: panelPcInProgPlay, panelMirror: panelPcInProgPlay }); // EDIT fallback verifies/re-enters ProgEdit — the synth drops to Play on patch change
       say(`editor refreshed from synth: "${patchName(p)}"`, 'ok');
     } catch (e) {
       say(`refresh failed: ${(e as Error).message}`, 'err');
     } finally {
+      releaseLink();
       setBusy(false);
     }
   };
@@ -733,12 +849,17 @@ export default function App() {
   };
 
   const backupAll = async () => {
-    if (!identity) return;
+    if (!identity || backingUpRef.current) return;
     if (!openPorts()) return;
+    backingUpRef.current = true;
+    backupLockLogRef.current = false;
+    const releaseBackupHold = link.hold();
+    const controller = new AbortController();
+    backupAbortRef.current = controller;
     setBackingUp(true);
     setBackup(null);
     setSteps([]);
-    say('starting full backup (bulk requests — hardware-validated path)', 'tx');
+    say(`starting full ${identity.model} backup (bulk requests — hardware-validated path)`, 'tx');
     try {
       const result = await runBackup(link, identity.channel, (p) => {
         setSteps((s) => {
@@ -747,25 +868,102 @@ export default function App() {
           return next;
         });
         if (p.state === 'done') say(`${p.step}: ${p.objects} objects, ${p.bytes} bytes`, 'ok');
+        if (p.state === 'partial') say(`${p.step}: PARTIAL — ${p.error}`, 'err');
         if (p.state === 'failed') say(`${p.step}: FAILED — ${p.error}`, 'err');
-      });
+      }, { device: identity.model, signal: controller.signal });
       setBackup(result);
-      say(`backup complete: ${result.syx.length} bytes`, 'ok');
+      if (result.complete) {
+        say(`backup complete: ${result.syx.length} bytes`, 'ok');
+        toast('Backup complete', 'ok');
+      } else {
+        say(`backup INCOMPLETE: ${result.problems.join('; ')}`, 'err');
+        toast('Backup incomplete — partial download available', 'warn');
+      }
     } catch (e) {
-      say(`backup failed: ${(e as Error).message}`, 'err');
+      if ((e as Error).message === 'cancelled') say('backup cancelled', 'info');
+      else say(`backup failed: ${(e as Error).message}`, 'err');
     } finally {
+      releaseBackupHold();
+      backupAbortRef.current = null;
+      backingUpRef.current = false;
       setBackingUp(false);
     }
   };
 
+  const cancelBackup = () => backupAbortRef.current?.abort();
+
   const downloadBackup = () => {
     if (!backup) return;
     const blob = new Blob([backup.syx.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadBlob(blob, `patch7a-backup-${new Date().toISOString().slice(0, 10)}.syx`);
+  };
+
+  /** Read-only GLOBAL dump request — works in any panel mode; never writes anything. */
+  const readGlobalFromSynth = async (): Promise<boolean> => {
+    if (!identity) return false;
+    const release = link.hold();
+    try {
+      const reply = await requestReply(
+        link,
+        req.global(identity.channel),
+        (m) => m.length > 5 && m[4] === Fn.GlobalDump,
+        3000,
+        { retries: 1, retryDelayMs: 400 },
+      );
+      const dump = parseDump(reply);
+      setGlobalData({ patch: { kind: 'global', index: null, data: dump.data }, source: 'synth', at: Date.now() });
+      say(`RX global dump: ${dump.data.length} bytes — Global module updated`, 'ok');
+      return true;
+    } catch (e) {
+      say(`global dump read failed: ${(e as Error).message}`, 'err');
+      return false;
+    } finally {
+      release();
+    }
+  };
+
+  /**
+   * Guarded persistent GLOBAL write. The baseline is exactly the bytes the UI
+   * displayed; a pre-write backup of the fresh synth memory is downloaded
+   * inside the wire-hold, right before the single write is sent.
+   */
+  const writeGlobalEdits = async (edits: Partial<Record<GlobalEditKey, number>>, baseline: Uint8Array): Promise<GlobalWriteResult> => {
+    if (!identity) return { status: 'rejected', reason: 'Not connected.' };
+    const result = await writeGlobal(link, identity.channel, baseline, edits, {
+      backingUp: backingUpRef.current,
+      onBeforeWrite: (freshMessage) => {
+        try {
+          const blob = new Blob([freshMessage.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+          downloadBlob(blob, `patch7a-global-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.syx`);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    });
+    if (result.status === 'written') {
+      setLastGlobalPrevious({ bytes: result.previous, at: Date.now() });
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.readback }, source: 'synth', at: Date.now() });
+      say('RX global dump: write verified — Global module updated', 'ok');
+    } else if (result.status === 'changed-on-synth') {
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.fresh }, source: 'synth', at: Date.now() });
+    }
+    return result;
+  };
+
+  /** restores the pre-write memory captured by the last write in this session */
+  const restoreGlobalMemory = async (): Promise<GlobalWriteResult> => {
+    if (!identity || !lastGlobalPrevious) return { status: 'rejected', reason: 'Nothing to restore.' };
+    const current = globalData?.patch.data ?? lastGlobalPrevious.bytes;
+    const result = await writeGlobalBytes(link, identity.channel, current, lastGlobalPrevious.bytes, {
+      backingUp: backingUpRef.current,
+    });
+    if (result.status === 'written') {
+      setGlobalData({ patch: { kind: 'global', index: null, data: result.readback }, source: 'synth', at: Date.now() });
+      setLastGlobalPrevious(null);
+      say('RX global dump: previous settings restored and verified', 'ok');
+    }
+    return result;
   };
 
   /* ------------------------------------------------------------------ */
@@ -776,11 +974,21 @@ export default function App() {
     setConnectSteps((prev) => ({ ...prev, [step]: { ...prev[step], ...info } }));
 
   const connect = async () => {
+    if (!midiSupported) {
+      toast('This browser has no Web MIDI — use Chrome or Edge on desktop to connect a synth', 'warn');
+      return;
+    }
+    if (backingUpRef.current) {
+      toast('Backup in progress — wait or cancel it before reconnecting', 'info');
+      return;
+    }
+    if (!demoActive && !discardOk()) return;
     if (connectingRef.current) return;
     connectingRef.current = true;
     setConnectRunning(true);
     setConnectError(null);
     setConnectSteps(freshConnectSteps());
+    const releaseConnectHold = link.hold();
     try {
       // 1 — MIDI access (with SysEx)
       setStep('access', { state: 'active' });
@@ -827,6 +1035,7 @@ export default function App() {
         return;
       }
       setStep('identify', { state: 'done', detail: `${id.model} · ch ${id.channel + 1}` });
+      if (backupLib.source === 'demo') leaveDemo(true);
       toast(`Connected to ${id.model}`, 'ok');
 
       // 4 — device mode (non-PROG is a warning, not a blocker: the current-program
@@ -858,10 +1067,13 @@ export default function App() {
 
       // 6 — editor + live sync verification
       const live = await openPatchInEditor(patch, id, { respectForeignMode: true });
+      setDisconnected(false);
+      disconnectedRef.current = false;
       setStep('ready', { state: 'done' });
       setConnectReady(true);
       if (live) toast('Live sync active', 'ok');
     } finally {
+      releaseConnectHold();
       connectingRef.current = false;
       setConnectRunning(false);
     }
@@ -874,7 +1086,8 @@ export default function App() {
     (async () => {
       try {
         const perm = await navigator.permissions?.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor);
-        if (!cancelled && perm?.state === 'granted') void connect();
+        const permission = perm?.state ?? 'unsupported';
+        if (!cancelled && shouldAutoConnect({ autoConnect: true, permission, search: window.location.search, hash: window.location.hash })) void connect();
       } catch {
         /* permissions API unsupported for MIDI — the manual Connect button stays */
       }
@@ -886,8 +1099,7 @@ export default function App() {
   // demo deep-link: patch7a.com/?demo=1 (or #demo) drops the visitor straight into the
   // guided offline demo — the shareable URL for outreach posts and the user manual
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    if (q.has('demo') || window.location.hash === '#demo') enterDemo();
+    if (hasDemoDeepLink(window.location.search, window.location.hash)) enterDemo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -895,21 +1107,43 @@ export default function App() {
   // clean baseline whenever a program editor opens so a confirmed replace truly
   // replaces the recoverable session. RAM-only; localStorage never touches MIDI.
   useEffect(() => {
-    if (!editor || editor.patch.kind !== 'program') return;
+    if (!editor || !autosaveAllowed({ demoActive, patchKind: editor.patch.kind })) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const write = () => {
       saveSessionSnapshot({ name: patchName(editor.patch), dirty: editor.dirty, data: editor.data });
     };
+    const flush = () => {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      write();
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
     write();
     const unsubscribe = editor.subscribe(() => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(write, 1000);
     });
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (timer) clearTimeout(timer);
       unsubscribe();
     };
-  }, [editor]);
+  }, [editor, demoActive]);
+
+  // browser/tab close is the only destructive path a prompt can still protect
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!editorRef.current?.dirty || demoActive || !getPrefs().confirmDiscard) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  });
 
   // re-render on editor changes and track the last modified parameter for the header
   useEffect(() => {
@@ -951,7 +1185,7 @@ export default function App() {
   const guardedOpenEditor = () => { if (discardOk()) openEditor(); };
 
   const restoreSession = () => {
-    if (!sessionSnapshot) return;
+    if (!sessionSnapshot || !discardOk()) return;
     const data = sessionSnapshotBytes(sessionSnapshot);
     if (!data || data.length !== SPEC.tables.program.size) {
       toast('Saved session is corrupt or is not a program-sized edit buffer', 'err');
@@ -960,6 +1194,7 @@ export default function App() {
     const p: Patch = { kind: 'program', index: null, data };
     // Deliberately offline: pass null identity so restoring never probes the mode
     // or transmits anything. The explicit ⇪ synth RAM action is the only TX path.
+    setSessionRestored(true);
     void openPatchInEditor(p, null);
     toast('Session restored locally — push to synth RAM only when ready', 'ok');
   };
@@ -973,8 +1208,28 @@ export default function App() {
   /* demo mode — generated example content, no hardware involved          */
   /* ------------------------------------------------------------------ */
 
+  const leaveDemo = (clearLibrary: boolean) => {
+    syncUnsubRef.current?.();
+    syncUnsubRef.current = null;
+    setEditor(null);
+    setLiveSync(false);
+    activeCombiRef.current = null;
+    setActiveCombi(null);
+    if (clearLibrary && backupLib.source === 'demo') backupLib.clearLibrary();
+    demoEntryGuardRef.current = false;
+  };
+
   const enterDemo = () => {
-    if (demoActive) return;
+    if (demoActive || demoEntryGuardRef.current) return;
+    if (!canEnterDemo({ demoActive, connected: !!identity, connecting: connectingRef.current })) {
+      toast('Finish or cancel the synth connection before entering the demo', 'info');
+      return;
+    }
+    if (!discardOk()) return;
+    demoEntryGuardRef.current = true;
+    setConnectError(null);
+    setConnectSteps(freshConnectSteps());
+    setConnectReady(false);
     const demo = buildDemoLibrary();
     backupLib.injectLibrary(demo, 'demo');
     // open the featured program offline: null identity means no mode probe,
@@ -984,7 +1239,6 @@ export default function App() {
     // visible offline; edits stay local because combiLive requires a real identity
     activeCombiRef.current = demo.featuredCombination;
     setActiveCombi(demo.featuredCombination);
-    setDemoActive(true);
     // the hero collapses when the demo starts — pin the viewport to the top so the
     // banner and the freshly populated workspace are the first thing in view
     window.scrollTo(0, 0);
@@ -994,19 +1248,33 @@ export default function App() {
 
   const exitDemo = () => {
     if (!discardOk()) return;
-    backupLib.clearLibrary();
-    syncUnsubRef.current?.();
-    syncUnsubRef.current = null;
-    setEditor(null);
-    activeCombiRef.current = null;
-    setActiveCombi(null);
-    setDemoActive(false);
+    leaveDemo(true);
     say('demo mode off — connect a synth or load a .syx backup to keep working', 'info');
+  };
+
+  const loadLibraryFile = (file: File) => {
+    if (demoActive) {
+      if (!discardOk()) return;
+      leaveDemo(true);
+    }
+    void backupLib.loadFile(file);
   };
 
   useEffect(() => () => link.close(), [link]);
   useEffect(() => { refreshRef.current = (pc?: number) => { void refreshEditor(pc); }; });
   useEffect(() => { backingUpRef.current = backingUp; }, [backingUp]);
+  useEffect(() => { programRef.current = program; }, [program]);
+
+  const reattachPanelMirrorSync = (mode: number | null) => {
+    if (mode !== Mode.ProgEdit || !identity) return;
+    if (syncUnsubRef.current || !panelMirrorEditorRef.current || panelDumpTimerRef.current) return;
+    const ed = editorRef.current;
+    const mirrored = programRef.current;
+    if (!ed || ed.patch.kind !== 'program' || ed.dirty || !mirrored || !patchesEqual(ed.patch, mirrored)) return;
+    syncUnsubRef.current = attachProgramSync(ed, identity);
+    setLiveSync(true);
+    say('synth entered PROG EDIT — live sync re-attached to the panel-mirrored edit buffer', 'ok');
+  };
 
   // blind-unit lifeline: poll the real device mode every few seconds and show it —
   // MODE AND STATE works even when the panel display is dead.
@@ -1014,12 +1282,13 @@ export default function App() {
     if (!identity) return;
     let stop = false;
     const tick = async () => {
-      if (backingUpRef.current) return; // never interleave with a bulk transfer
+      if (backingUpRef.current || connectingRef.current || link.isHeld) return; // never interleave with a bulk transfer or a wire-owning operation
       try {
         const reply = await requestReply(link, req.modeState(identity.channel), (m) => m.length > 5 && m[4] === Fn.ModeAndState, 1200);
         if (!stop) {
           setModeState(reply);
           const mode = modeFromState(reply);
+          reattachPanelMirrorSync(mode);
           const nonProg = mode === Mode.CombiPlay || mode === Mode.CombiEdit || mode === Mode.Multi;
           // fetch the live patch name once per entry into a non-PROG mode; further
           // combi changes arrive as PCs and re-fetch through the refresh path
@@ -1031,29 +1300,65 @@ export default function App() {
     void tick();
     const t = setInterval(tick, 4000);
     return () => { stop = true; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps — the poll reads latest values through refs by design
   }, [identity, link]);
 
-  if (stage === 'unsupported') {
-    return (
-      <main className="app-shell narrow-shell">
-        <div className="unsupported-brand">
-          <span className="hdr-wordmark" aria-label="PATCH:7A">
-            <span className="hdr-wordmark-patch">PATCH</span><span className="hdr-wordmark-id">:7A</span>
-          </span>{' '}
-          <span className="hdr-project">microX / X50 editor</span>
-        </div>
-        <h1>Browser editor for Korg microX and X50</h1>
-        <p className="err">This browser does not support Web MIDI.</p>
-        <p>Use Chrome or Edge on desktop for the most reliable Web MIDI + SysEx support.</p>
-      </main>
-    );
-  }
+  // hot-plug: react to the synth vanishing/returning on the USB bus. On loss we keep
+  // the editor and its dirty state (local editing continues) but stop everything that
+  // would transmit; the dead ports make the next connect() re-open fresh ones.
+  useEffect(() => {
+    return link.onPortState((ev) => {
+      if (ev.kind === 'disconnected') {
+        if (disconnectedRef.current) return; // input+output fire together — handle the episode once
+        disconnectedRef.current = true;
+        backupAbortRef.current?.abort();
+        if (pcTimerRef.current) { clearTimeout(pcTimerRef.current); pcTimerRef.current = null; }
+        if (panelDumpTimerRef.current) { clearTimeout(panelDumpTimerRef.current); panelDumpTimerRef.current = null; }
+        pendingPanelDumpRef.current = null;
+        if (arp6dTimerRef.current) { clearTimeout(arp6dTimerRef.current); arp6dTimerRef.current = null; }
+        arp6dQueueRef.current.clear();
+        syncUnsubRef.current?.();
+        syncUnsubRef.current = null;
+        panelMirrorEditorRef.current = false;
+        identityRef.current = null;
+        setIdentity(null);
+        setLiveSync(false);
+        setModeState(null);
+        setLivePatch(null, null);
+        setConnectReady(false);
+        setDisconnected(true);
+        setConnectError({
+          step: 'ports',
+          title: 'Synth disconnected',
+          hint: 'Plug it back in, power it on, then press Retry — your local edits stay in the editor.',
+        });
+        toast(`${ev.name} disconnected — your edits are kept locally`, 'warn');
+        say(`${ev.port} port ${ev.name} disconnected`, 'info');
+      } else {
+        if (!disconnectedRef.current) return; // input+output fire together — handle the episode once
+        disconnectedRef.current = false;
+        const plan = reconnectPlan({
+          autoConnect: getPrefs().autoConnect,
+          editorDirty: !!editorRef.current?.dirty,
+          demoActive,
+          connecting: connectingRef.current,
+          disconnected,
+        });
+        toast(plan.toast, 'info');
+        say(`${ev.port} port ${ev.name} reconnected`, 'ok');
+        if (plan.autoConnect) void connect();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link, demoActive, disconnected]);
 
   const deviceMode = modeState ? modeLabel(modeFromState(modeState)) : undefined;
   const identityText = identity ? `${identity.model} · fw ${identity.version} · ch ${identity.channel + 1}` : undefined;
   const headerStatus: HeaderStatus = connectRunning
     ? 'connecting'
-    : connectError
+    : disconnected
+      ? 'disconnected'
+      : connectError
       ? 'error'
       : liveSync
         ? 'live'
@@ -1085,13 +1390,25 @@ export default function App() {
         steps={connectSteps}
         running={connectRunning}
         error={connectError}
-        ready={connectReady && !connectError}
+        ready={connectReady && !connectError && !!identity}
+        live={liveSync}
         onConnect={() => void connect()}
         onManualPorts={() => openSettings('device')}
-        onLoadLibrary={(file) => void backupLib.loadFile(file)}
+        onLoadLibrary={loadLibraryFile}
         onExploreDemo={enterDemo}
         demoActive={demoActive}
+        midiSupported={midiSupported}
       />
+
+      {identity && editor && !liveSync && (
+        <section className="live-warning" aria-label="Live edit inactive">
+          <span className="demo-banner-badge">local</span>
+          <span className="demo-banner-text">
+            Live edit is off: {modeState && modeFromState(modeState) !== Mode.ProgPlay && modeFromState(modeState) !== Mode.ProgEdit ? `synth is in ${deviceMode}` : 'PROG EDIT is not confirmed'}. On the panel press PROGRAM [A], then hold MENU/OK and press PAGE+ once, then use ↻ refresh.
+          </span>
+          <button type="button" className="demo-banner-exit" onClick={guardedRefresh}>Retry live edit</button>
+        </section>
+      )}
 
       {demoActive && !identity && (
         <section className="demo-banner" aria-label="Demo mode" data-testid="demo-banner">
@@ -1111,12 +1428,25 @@ export default function App() {
           library={backupLib.library}
           libraryLoading={backupLib.loading}
           libraryError={backupLib.error}
-          onLoadLibrary={(file) => void backupLib.loadFile(file)}
+          libraryWarning={backupLib.warning}
+          demoMode={demoActive}
+          onLoadLibrary={loadLibraryFile}
           onOpenInEditor={guardedOpenInEditor}
           onSendToSynth={guardedSendToSynth}
           connected={!!identity}
           deviceMode={deviceMode}
           combi={activeCombi}
+          globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
+          globalModeState={modeState}
+          globalSource={globalData ? `synth (read ${new Date(globalData.at).toLocaleTimeString()})` : backupLib.library?.patches.some((p) => p.kind === 'global') ? 'backup file' : null}
+          onReadGlobal={identity ? () => void readGlobalFromSynth() : undefined}
+          globalWrite={{
+            canWrite: !!identity && !demoActive && !backingUp,
+            write: writeGlobalEdits,
+            restore: restoreGlobalMemory,
+            hasPrevious: !!lastGlobalPrevious,
+            previousAt: lastGlobalPrevious?.at ?? null,
+          }}
           combiLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && (m === Mode.CombiPlay || m === Mode.CombiEdit); })()}
           combiEditLive={(() => { const m = modeState ? modeFromState(modeState) : null; return !!identity && m === Mode.CombiEdit; })()}
           onCombiModeChange={combiModeChange}
@@ -1137,13 +1467,40 @@ export default function App() {
           seqHost={seqHost}
           seqChannel={identity?.channel ?? 0}
           noteOffEvents={noteOffEvents}
-          sessionRestore={!editor && !sessionBannerDismissed && sessionSnapshot?.dirty ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
+          sessionRestore={sessionSnapshot?.dirty && sessionRestoreVisible({ dirty: sessionSnapshot.dirty, dismissed: sessionBannerDismissed, restored: sessionRestored, editorOpen: !!editor }) ? { savedAt: sessionSnapshot.savedAt, name: sessionSnapshot.name } : null}
           onRestoreSession={restoreSession}
           onDiscardSession={discardSession}
           onDismissSessionRestore={() => setSessionBannerDismissed(true)}
         />
       ) : (
-        editor ? <ClassicMode editor={editor} onRefresh={refreshEditor} /> : <section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p></section>
+        editor ? (
+          <ErrorBoundary fallback={(error, retry) => (
+            <section className="sys-modulecard bottomcard"><h3>Classic LCD crashed</h3><p className="dim">{error.message}</p><button type="button" onClick={retry}>Retry</button></section>
+          )}>
+            <Suspense fallback={<section className="sys-modulecard bottomcard"><h3>Classic LCD</h3><p className="dim">loading…</p></section>}>
+              <ClassicMode
+                editor={editor}
+                onRefresh={refreshEditor}
+                globalPatch={globalData?.patch ?? backupLib.library?.patches.find((p) => p.kind === 'global') ?? null}
+                multiPatch={backupLib.library?.patches.find((p) => p.kind === 'multi' && p.index != null) ?? null}
+                library={backupLib.library}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        ) : (
+          <section className="sys-modulecard bottomcard">
+            <h3>Classic LCD</h3>
+            <p className="dim">Dump the current program or open one from the librarian — the hardware-faithful LCD pages appear here.</p>
+            <div className="conn-error-actions">
+              {identity
+                ? <button type="button" onClick={guardedRefresh}>Read current program</button>
+                : <>
+                    <button type="button" onClick={enterDemo}>Explore the demo</button>
+                    <button type="button" onClick={() => void connect()}>Connect</button>
+                  </>}
+            </div>
+          </section>
+        )
       )}
 
       {steps.length > 0 && (
@@ -1151,12 +1508,14 @@ export default function App() {
           <h3>Backup</h3>
           {steps.map((s, i) => s && (
             <div key={i} className={`line ${s.state === 'done' ? 'ok' : s.state === 'failed' ? 'err' : 'info'}`}>
-              {s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : '…'} {s.step}
+              {s.state === 'done' ? '✓' : s.state === 'partial' ? '⚠' : s.state === 'failed' ? '✗' : '…'} {s.step}
               {s.state === 'done' && <span className="dim"> — {s.objects} objects, {s.bytes} bytes</span>}
+              {s.state === 'partial' && <span> — {s.error}</span>}
               {s.state === 'failed' && <span> — {s.error}</span>}
             </div>
           ))}
-          {backup && <button type="button" onClick={downloadBackup}>Download .syx ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
+          {backingUp && <button type="button" onClick={cancelBackup}>Cancel backup</button>}
+          {backup && <button type="button" onClick={downloadBackup}>{backup.complete ? 'Download .syx' : 'Download partial .syx'} ({(backup.syx.length / 1024).toFixed(0)} KB)</button>}
         </section>
       )}
 
@@ -1179,6 +1538,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         device={{
           connected: !!identity,
+          midiSupported,
           identityText,
           deviceMode,
           inputs,
@@ -1187,7 +1547,7 @@ export default function App() {
           outId,
           onInId: setInId,
           onOutId: setOutId,
-          busy,
+          busy: busy || backingUp,
           onConnect: () => { if (discardOk()) void connect(); },
           onIdentify: () => void identify(),
           onModeState: () => void probeModeState(),
@@ -1204,12 +1564,14 @@ export default function App() {
           steps,
           backup,
           onBackup: () => void backupAll(),
+          onCancel: cancelBackup,
           onDownload: downloadBackup,
           libSource: backupLib.source,
           libCount: backupLib.library?.patches.length ?? 0,
           libLoading: backupLib.loading,
           libError: backupLib.error,
-          onLoadFile: (file) => void backupLib.loadFile(file),
+          libWarning: backupLib.warning,
+          onLoadFile: (file) => void loadLibraryFile(file),
           onBeforeWorkspaceExport: () => {
             const ed = editorRef.current;
             if (ed?.patch.kind === 'program') {

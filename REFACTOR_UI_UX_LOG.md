@@ -792,3 +792,110 @@ scrollWidth vs clientWidth and only truly ellipsized knob labels get the .trunc
 class the expansion CSS requires. Slider rows never expand (wide enough by design).
 React enter/leave is delegated through mouseover — raw mouseenter dispatch does not
 trigger handlers in tests; dispatch mouseover instead.
+
+## 2026-12-12 late — hardware session: sequencer audio, backup-cancel, func-40, drums
+
+**Hardware-verified this session (mint + deadscreen units):**
+- Sequencer audio complete: even retriggered notes, swing transmitted exactly
+  (187.5/62.5 ms at 120 bpm swing-50), click aligned, total silence after stop.
+  Real bug found+fixed: overlapping same-pitch gates now retrigger (off before on)
+  instead of tying — commit `2d5edd9`.
+- Hot-plug real unit: disconnect detected, no MIDI TX while unplugged, auto-reconnect
+  clean, mode respected. Minor fix: reconnect toast now says "reconnecting…".
+- Backup cancel mid-flight: app recovers cleanly; unit stays healthy (endpoints present,
+  no leftover streaming, answers mode-state, serves full program dump). The earlier
+  USB-drop incident did NOT reproduce — causality unproven.
+- Global write: flash-persistent (survives power cycle). Writer now settles 600 ms
+  before write/verify (unit silently drops a global write sent right after a read) —
+  commit `7b70773`. UI flow verified end-to-end on the real unit incl. restore.
+- FX SW closed: invisible by MIDI in both directions (experiment: 3 checkboxes inverted,
+  global dump byte-identical). Documented, no implementation possible.
+- Drums mode: Filter 2 ghosted in the panel page menu (video VID_20261212_221138) —
+  implemented in availability.ts, commit `591bc8f`.
+
+**func-0x40 spontaneous program-change reports — PARTIALLY VERIFIED, mirror not completing:**
+- Confirmed: panel dial in PROG PLAY emits spontaneous func-0x40 edit-buffer dumps
+  (Acoustic→STANDARD→ROOM→POWER progression tracked), no channel PC ever. Piggyback
+  on mode poll ruled out. Wire format matches solicited dumps.
+- UNRESOLVED: in the end-to-end test the mirror never completed — final header still
+  showed the pre-dial program with live sync on. All silent bail-outs in the mirror
+  path now log (`git status`: uncommitted — src/App.tsx, src/midi/link.ts,
+  tools/test-global-write.ts). Next live round: connect, press PROG to PLAY, one dial
+  click, read the session log — it will show exactly which guard skipped or that the
+  mirror fired.
+- Known design gap (documented, not yet fixed): when the mirror fires it opens locally
+  and live sync detaches; nothing re-attaches sync when the user returns to PROG EDIT
+  (needs a mode-poll-driven re-attach — implement carefully, verify on hardware).
+- ALSO: connect still force-enters PROG EDIT when in PROG PLAY (by design as an editor).
+  Users browse the dial only after pressing PROG back to PLAY.
+
+**Open decisions:** keep or drop untracked tools/hgw-page.js + tools/hw-global-write.mjs
+(hardware harnesses — recommend keeping). Deploy still out of scope, nothing pushed.
+
+**func-40 late-night addendum (same session, final captures):**
+- Decisive passive capture: ONE full 515-byte func-0x40 dump per dial click, each
+  f7-terminated, seconds apart. No continuous re-emission — debounce starvation ruled out.
+  Also: some GM kits span 8 dial positions with the same kit name (user report — the
+  number changes, the kit does not).
+- The mirror failure is therefore inside the app handling. Suspect found: the monitor
+  closure is registered in `openPorts` (src/App.tsx:175) and captures the React state
+  `identity` — if ports open before `setIdentity`, the closure sees `null` forever
+  (mirror still should swap the editor though — so this alone does not explain the
+  missing mirror; the diagnostic logging will discriminate).
+- The session log renders in Settings › Device/MIDI (prop `log`, src/App.tsx:1520) —
+  harness extraction must click that tab before scraping.
+- Uncommitted WIP (intentional, pending hardware verification): src/App.tsx,
+  src/midi/link.ts, tools/test-global-write.ts — func-40 mirror + diagnostics.
+
+## 2026-12-12 late-night — func-40 mirror fixed and hardware-verified
+
+**Root causes found in the live end-to-end run:**
+- The spontaneous func-0x40 path did fire, but the legacy channel-PC fallback fired for the
+  same panel selection and called `refreshEditor()`, whose normal open path re-entered
+  PROG EDIT. That is what yanked the panel into `PROG 9: ed-Master FX` and made the VALUE
+  dial edit Master FX instead of browsing programs.
+- The monitor closure really had captured `identity=null`, so the local mirror opened with
+  offline wording and could not use the current device identity.
+- Hardware correction to the earlier capture note: this unit CAN emit channel PCs together
+  with the spontaneous func-0x40 dumps in the current configuration (PCs 28-34 observed
+  while dial browsing). The func-40 dump remains the authoritative complete mirror signal;
+  PC is now only a fallback.
+
+**Implemented and hardware-verified (mint unit, fw 1.0.0b4, ch 1):**
+- Unsolicited func-0x40 dumps debounce into a local editor mirror without forcing PROG EDIT.
+- Paired PC+f40 traffic suppresses the PC fallback (`panel PC fallback skipped`), preventing
+  the forced-edit loop. PC-only fallback still re-reads, but if the real mode is PROG PLAY it
+  opens local-only instead of yanking the panel into EDIT.
+- Rapid dial burst (4 clicks) verified: four PC+f40 pairs, every fallback suppressed, final
+  mirror `Classic E.Piano`, MODE & STATE remained PROG PLAY (bank D, no. 033).
+- Panel-mirrored editors are tagged. When the user manually enters PROG EDIT, the mode poll
+  re-attaches live sync only if the editor is clean and still byte-equal to the last synth
+  mirror. Verified in the log: `synth entered PROG EDIT — live sync re-attached…`; final
+  state `Water Dropz`, PROG EDIT, live sync, not dirty.
+- Chrome 159 headless permission note: CDP `grantPermissions`/`setPermission` did not affect
+  Web MIDI in fresh profiles here. The working harness seeds the temporary profile's
+  `Default/Preferences` with `profile.content_settings.exceptions.midi_sysex` allowing
+  `http://localhost:5173,*`; after that `navigator.permissions` reports midi+sysex granted
+  and auto-connect works headlessly.
+
+Verification this round: `npm run build`, `npx tsx tools/test-link.ts`,
+`npx tsx tools/test-global-write.ts`, `npx tsx tools/test-availability.ts` and
+`npx tsx tools/test-seq.ts` all pass. `npm run lint` still exits on the documented
+pre-existing duplicate `note` error in `tools/hw/test-arp-performance.ts`; no new func-40
+lint error was introduced.
+
+## 2026-12-12 late-night — sequencer retention/navigation + live MIDI globals
+
+- Seq length edits no longer destroy notes beyond the active loop. `normalizeSong` preserves
+  valid lane events through the 64-step maximum, so typing 64→32 (including the transient `3`)
+  hides steps 32+ instead of erasing them; raising the length restores them. The steps control
+  shows `+N hidden` while preserved out-of-loop notes exist. Regression coverage added to
+  `tools/test-seq.ts`, including serialization roundtrip.
+- Seq register navigation no longer steals the user's scroll after painting: content recentering
+  now checks whether ANY note is actually visible instead of comparing only the aggregate lo/hi
+  range. Explicit one-octave up/down buttons were added beside the register minimap.
+- Global module gained a `MIDI` sub-tab decoding the GLOBAL-mode `ss/ff/pp` bytes carried by
+  MODE AND STATE: local control, MIDI clock, realtime receive, bank map, power-on mode, MIDI
+  filters and memory-protect bits. These are live read-only values; the MIDI implementation
+  exposes no global parameter-change write for them, and browser input/output port selection
+  remains in Settings → Device / MIDI.
