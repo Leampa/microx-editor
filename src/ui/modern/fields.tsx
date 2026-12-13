@@ -41,7 +41,9 @@ function isOnOff(ui: unknown): ui is { type: 'enum'; options: [number, string][]
 function markTruncation(e: ReactMouseEvent<HTMLElement>): void {
   const field = e.currentTarget;
   const label = field.querySelector('.knoblab-text, .mx-knob-label');
-  field.classList.toggle('trunc', !!label && label.scrollWidth > label.clientWidth + 1);
+  // horizontal overflow covers single-line truncation; vertical overflow covers
+  // labels clamped by the two-line box (e.g. REALTIME CONTROLS MSB)
+  field.classList.toggle('trunc', !!label && (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1));
 }
 
 /** Compact spec-driven control. Knobs cover normal musical ranges; long/rare ranges use slider+number. */
