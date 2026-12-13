@@ -21,6 +21,7 @@ import {
   type ArpPattern, type ArpParamUpdate, type ArpStep,
 } from '../../core/arp';
 import { InfoButton } from '../design/InfoButton';
+import { FocusOverlay } from '../design/FocusOverlay';
 import './arp.css';
 
 export interface ArpNoteOnEvent { note: number; velocity: number; channel: number; at: number }
@@ -97,6 +98,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
   // roving-tabstop position for grid keyboard navigation — mouse clicks and
   // arrow keys both move it, so Tab always re-enters the grid where you left off
   const [focusPos, setFocusPos] = useState({ s: 0, t: 0 });
+  const [focusMode, setFocusMode] = useState(false);
   const [editMode, setEditMode] = useState<'select' | 'paint'>('select');
   const [clipboard, setClipboard] = useState<ArpStep | null>(null);
   const [error, setError] = useState('');
@@ -527,7 +529,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
 
   const dualArpMode = !!live?.deviceMode && (live.deviceMode.includes('COMBI') || live.deviceMode.includes('MULTI'));
 
-  return (
+  const viewerJsx = (
     <div className="arp-viewer">
       <header className="arp-head">
         <span className="arp-slot">{patch.index !== null ? slotLabel(patch.kind, patch.index) : 'edit buffer'}</span>
@@ -617,6 +619,16 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
           <button onClick={() => setZoom((z) => clamp(z - 4, 8, 48))} title="zoom out">−</button>
           <input type="range" min={8} max={48} value={zoom} aria-label="Arp grid zoom" onChange={(e) => setZoom(Number(e.target.value))} />
           <button onClick={() => setZoom((z) => clamp(z + 4, 8, 48))} title="zoom in">+</button>
+          <button
+            type="button"
+            title="focus mode: fullscreen grid editing"
+            aria-label="expand arp grid to fullscreen focus mode"
+            onClick={() => {
+              // touch devices edit cells by finger — enter focus mode with a touch-friendly zoom
+              if (window.matchMedia('(pointer: coarse)').matches) setZoom((z) => Math.max(z, 30));
+              setFocusMode(true);
+            }}
+          >⛶</button>
         </span>
       </div>
 
@@ -831,6 +843,12 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
       </div>
     </div>
   );
+
+  return focusMode ? (
+    <FocusOverlay title={`arp pattern · ${patchName(patch)}`} onClose={() => setFocusMode(false)}>
+      {viewerJsx}
+    </FocusOverlay>
+  ) : viewerJsx;
 }
 
 export { ArpPatternViewer };
