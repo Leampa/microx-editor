@@ -982,3 +982,17 @@ Mac's LAN IP is required; (3) decisive: since Chrome 77 Web MIDI is not exposed 
 so `http://<lan-ip>:5173` loads the UI but `navigator.requestMIDIAccess` is absent. Dev workaround:
 Android chrome://flags `#unsafely-treat-insecure-origin-as-secure` with the LAN origin, or a tunnel/
 self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI permission prompt.
+
+## 2026-12-13 — two-line compact labels (user-approved direction)
+
+- Single-line ellipsis replaced by a universal two-line clamp for control labels
+  (`.mflabel .mf-text`, `.knoblab-text`, `.mx-knob-label`), with slightly smaller type
+  (10px/1.25) so the extra line stays cheap and most labels fit on one line anyway.
+  Verified fixes: SINGLE TRIGGER, USE DKIT SETTING, SW1/2 TOGGLE/MOMENTARY, RANDOM
+  INTENSITY, PERF tile labels. Evidence: /tmp/microx-ux-labels/labels-1440-program.png
+  and labels-390-program.png.
+- `.trunc` detection now also measures vertical overflow so the hover/focus expansion
+  overlay still covers rare three-line cases (e.g. REALTIME CONTROLS MSB); knob label
+  max-width raised 88→96px for the same reason.
+- The touch-only `@media (hover: none)` clamp duplication was removed — clamping is now
+  the base behavior for all pointers; the query only neutralizes the floating overlay.
