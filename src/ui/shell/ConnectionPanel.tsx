@@ -177,6 +177,10 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
               secure context (HTTPS or localhost) · USB cable · permission for MIDI + SysEx.
               Offline backup browsing works without a synth.
             </p>
+            <p className="conn-offline conn-kofi">
+              Free to use — if it rescued your synth, you can
+              {' '}<a href="https://ko-fi.com/leapa" target="_blank" rel="noreferrer">support it on Ko-fi</a>.
+            </p>
           </div>
         </div>
       )}
