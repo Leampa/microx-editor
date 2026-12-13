@@ -899,3 +899,66 @@ lint error was introduced.
   filters and memory-protect bits. These are live read-only values; the MIDI implementation
   exposes no global parameter-change write for them, and browser input/output port selection
   remains in Settings → Device / MIDI.
+
+## 2026-12-13 — pre-deploy UX audit + PERF rail responsive + arp grid keyboard (feature/deployReviewChanges)
+
+**Audit first, evidence-driven.** Screenshot/metrics harness (headless Chrome CDP, seeds clean
+localStorage, captures per-width geometry) run at 1440/1280/1024/768/390 across modern/classic,
+all three themes, both densities, settings sections, first-run production build. Key findings,
+impact-ordered (full list discussed with user before big visual changes):
+
+- PERF rail was effectively invisible on narrow layouts: at ≤900px it renders after the whole
+  module grid in DOM order — measured y≈8390 at 768px and y≈12860 at 390px. Desktop-collapsed
+  handle stretched to the full content height (8066px) as an unlabeled 24px strip.
+- Arp grid cells were plain `<div>`s with pointer handlers: no focus, no keyboard, no AT role.
+- Systemic `label { flex-direction: column }` in legacy index.css silently won over every
+  `display: inline-flex` label class that did not redeclare direction (arp toolbar checkboxes,
+  settings density radios, librarian/combi/seq import labels).
+- Spec/effect switches had no accessible names (`Switch` dropped aria props; visible labels are
+  siblings, not button content). Hidden file inputs created invisible tab stops.
+- No horizontal page overflow at any audited width. Librarian/sequencer mobile adapt well;
+  first-run hero is clear enough that NO onboarding overlay is recommended.
+- Token contrast passes in all themes, but `.perf-tile.unseen` opacity-dims interactive controls
+  well below 4.5:1 effective contrast — still pending (needs small visual decision).
+
+**Shipped (small obvious fixes, commits 9c19156 / 61b0a36 / 0387a29):**
+- Inline label direction fixed in arp toolbar, librarian, combi, seq + settings imports/density
+  (verified before/after in screenshots).
+- `Switch` forwards `aria-label`/`aria-labelledby`; spec+fx switches pass their field label.
+- Truncated knob/field labels now also expand on `:focus-within`, not only hover.
+- File inputs triggered by external buttons are `tabIndex=-1 aria-hidden`; label-wrapped imports
+  (librarian .syx, seq json, workspace json) stay focusable with `:focus-within` visible focus.
+- Arp zoom slider labeled; combi footnote spacing fixed.
+
+**PERF rail responsive (commit 5438aea):**
+- Form-factor default: open side rail when wide, collapsed handle when ≤900px; breakpoint
+  crossings reset to the default, manual toggles win until the next crossing.
+- Narrow handle/panel now `order: -1` — a 34px horizontal `PERF · Realtime controls ▾` bar sits
+  right under the demo/header area before the module grid (measured y≈271 at 390px vs 12860 before).
+  Intentionally NOT sticky on narrow: the wrapping mobile header has no fixed height to offset
+  against, so a stuck bar would slide underneath it.
+- Activity auto-open is desktop-only now — on narrow, the handle badges the active count instead
+  of shoving the module grid down mid-performance.
+- Open narrow panel capped at 75vh. Desktop collapsed handle is `align-self: flex-start`
+  (180px sticky tab with border/hover) instead of a full-height stretch strip.
+
+**Arp grid keyboard access (commit 9fdf841), no MIDI behavior touched:**
+- Cells are real `<button>`s: roving tabindex (exactly one tab stop in the grid, verified),
+  `aria-pressed`, concise `aria-label` per cell, visible `:focus-visible` ring.
+- Arrows move focus clamped to grid edges; Space toggles the tone cell (+selects step); Enter
+  selects the step for inspection. Keyboard is mode-independent; mouse keeps select/paint modes
+  because of drag-painting. Pointer paint/select behavior unchanged.
+- `button.arp-cell` strips global button chrome and opts out of the min-hit-area pseudo-element
+  (25/40px invisible hit regions would overlap neighbors in a dense zoom-8px grid).
+- CDP end-to-end verified: focus/arrow/space/enter states, aria-pressed flips, exactly one
+  tabbable cell after keyboard navigation.
+
+Verification: `npm run build`, `npx tsx tools/test-contrast.ts`, `npx tsx tools/test-flow.ts`,
+`npx tsx tools/test-seq.ts` pass; `git diff --check` clean; `npm run lint` only the documented
+pre-existing `tools/hw/test-arp-performance.ts` duplicate-note error. No push.
+
+**Still pending (user-reviewed list):** PERF unseen-tile contrast, unified `:focus-visible` for
+plain modern controls, truncated-label direction decision (reveal vs two-line/wider columns),
+combi mobile scroll affordance, arp mobile explainer length, toast overlap on mobile. User
+proposed a mobile "landscape/focus mode" overlay for arp/seq grid editing — under evaluation,
+leaning toward orientation-agnostic fullscreen zoom mode rather than forced rotation.
