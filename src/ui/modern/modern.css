@@ -83,7 +83,7 @@
 .fileload input { display: none; }
 .fileload { border: 1px dashed var(--edge); border-radius: 7px; padding: 6px 9px; cursor: pointer; }
 .lib-categorybar { display: flex; align-items: center; gap: 9px; margin: -2px 0 8px; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
-.lib-categorybar label { display: inline-flex; align-items: center; gap: 6px; }
+.lib-categorybar label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
 .lib-categorybar select { max-width: 210px; font-size: 11px; padding: 3px 6px; text-transform: none; letter-spacing: 0; }
 .lib-catcount { text-transform: none; letter-spacing: 0; }
 .patchlist { max-height: 380px; overflow: auto; border: 1px solid var(--edge2); border-radius: 8px; }
@@ -183,7 +183,7 @@
 .piano-key.black.in { background: linear-gradient(#25a957, #075726); }
 .piano-key.black.both { background: linear-gradient(#e9852d, #8f3107); }
 
-.arp-follow { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
+.arp-follow { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
 .arp-match { font-size: 10px; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--edge); }
 .arp-match.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok), transparent 45%); }
 .arp-match.warn { color: var(--accent2-text); border-color: color-mix(in srgb, var(--accent2), transparent 35%); }
@@ -197,7 +197,7 @@
   font-size: 10px; color: var(--dim);
 }
 .arp-zonebar strong { color: #8ec7ff; text-transform: uppercase; letter-spacing: .05em; }
-.arp-zonebar label { display: inline-flex; align-items: center; gap: 4px; }
+.arp-zonebar label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
 .arp-zonebar input { width: 43px; font-size: 10px; padding: 1px 3px; }
 .arp-zonebar label span { min-width: 28px; color: #8ec7ff; font-family: ui-monospace, Menlo, monospace; }
 .arp-zonebar button { font-size: 10px; padding: 2px 6px; }
@@ -295,7 +295,7 @@
 /* compact arp units + edit-mode zone inputs */
 .combi-arpunit-body { padding: 4px 5px; gap: 3px; }
 .combi-arpcompact { gap: 10px; }
-.combi-arpcompact label { display: inline-flex; align-items: center; gap: 4px; }
+.combi-arpcompact label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
 .combi-arpcompact select { max-width: 52px; }
 .combi-zoneedit { display: inline-flex; gap: 2px; }
 .combi-zoneedit select, .combi-zoneedit input { max-width: 58px; font-size: 10px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
