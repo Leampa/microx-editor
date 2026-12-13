@@ -996,3 +996,11 @@ self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI perm
   max-width raised 88→96px for the same reason.
 - The touch-only `@media (hover: none)` clamp duplication was removed — clamping is now
   the base behavior for all pointers; the query only neutralizes the floating overlay.
+
+## 2026-12-13 — optional mobile polish (combi/arp/toasts)
+
+- Combi ≤600px: first column (timbre) sticky while horizontally scrolling + slight type
+  compaction — rows stay identifiable without restructuring the table.
+- Arp ≤600px: mode explanation clamped to two lines (press-and-hold expands) so the grid
+  is reachable without a long scroll; full text remains in row/cell titles.
+- Toasts ≤600px: compact padding/font, 34vh cap, safe-area-aware bottom offset.
