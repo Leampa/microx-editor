@@ -577,7 +577,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
         </span>
         <span className="arp-zoom">
           <button onClick={() => setZoom((z) => clamp(z - 4, 8, 48))} title="zoom out">−</button>
-          <input type="range" min={8} max={48} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
+          <input type="range" min={8} max={48} value={zoom} aria-label="Arp grid zoom" onChange={(e) => setZoom(Number(e.target.value))} />
           <button onClick={() => setZoom((z) => clamp(z + 4, 8, 48))} title="zoom in">+</button>
         </span>
       </div>
