@@ -139,8 +139,17 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
           <div className="conn-actioncard">
             {!midiSupported && (
               <p className="conn-nomidi" role="note">
-                This browser has no Web MIDI — you can still explore the demo, browse .syx backups and use the step sequencer offline.
-                To connect a synth use Chrome or Edge on desktop.
+                {typeof window !== 'undefined' && !window.isSecureContext ? (
+                  <>
+                    This page is served over plain HTTP — browsers only expose Web MIDI in secure contexts (HTTPS or localhost), so no synth can be detected here.
+                    Open the HTTPS deployment of this app instead; on Android, Chrome works once the page is secure and the synth is connected through a USB OTG adapter.
+                  </>
+                ) : (
+                  <>
+                    This browser has no Web MIDI — you can still explore the demo, browse .syx backups and use the step sequencer offline.
+                    To connect a synth use Chrome or Edge: on desktop, or on Android with the synth connected through a USB OTG adapter.
+                  </>
+                )}
               </p>
             )}
             <button type="button" className="conn-bigbtn" onClick={onConnect} disabled={!midiSupported}>
@@ -164,8 +173,9 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
               <li>Edit the RAM buffer in the browser — even if the hardware display is dead.</li>
             </ol>
             <p className="conn-offline">
-              Requirements: desktop browser with Web MIDI (Chrome/Edge recommended) · USB cable ·
-              permission for MIDI + SysEx. Offline backup browsing works without a synth.
+              Requirements: Chrome or Edge with Web MIDI — desktop, or Android with a USB OTG adapter ·
+              secure context (HTTPS or localhost) · USB cable · permission for MIDI + SysEx.
+              Offline backup browsing works without a synth.
             </p>
           </div>
         </div>

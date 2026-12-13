@@ -30,3 +30,14 @@ Working log + session handoffs: `REFACTOR_UI_UX_LOG.md`.
 
 A SysEx GLOBAL dump (func 0x51) written to the synth persists across power cycles (hardware-verified). Never send one as part of
 normal editing; Global is view-only unless an explicit, clearly labelled persistent-write feature is added.
+
+## Mobile testing (Android + USB OTG)
+
+- Chrome for Android supports Web MIDI, but only in secure contexts: `http://<lan-ip>:5173`
+  loads the UI yet hides `navigator.requestMIDIAccess` entirely.
+- Dev path: `npm run dev` (vite `server.host` is enabled) → on the phone open
+  `http://<mac-ip>:5173` after enabling chrome://flags `#unsafely-treat-insecure-origin-as-secure`
+  with that exact origin — or just use the HTTPS deploy, which needs no flags.
+- Hardware chain: synth USB-B → USB-A printer cable → OTG adapter (host mode) → phone USB-C.
+  Some Androids need an "OTG" toggle in system settings. The synth is self-powered, the phone
+  only enumerates it.

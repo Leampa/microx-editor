@@ -27,6 +27,12 @@ function localCaptures(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), localCaptures()],
+  server: {
+    // reachable on the LAN so a phone can open the dev build — note plain http on a
+    // LAN IP is an insecure context, so Web MIDI stays hidden there unless the browser
+    // treats the origin as secure (chrome flag) or the app is served over HTTPS
+    host: true,
+  },
   build: {
     // the main chunk is dominated by generated/spec.json (~1.5 MB of Korg MIDI
     // layout tables) which is required synchronously on first paint

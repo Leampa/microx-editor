@@ -975,7 +975,7 @@ export default function App() {
 
   const connect = async () => {
     if (!midiSupported) {
-      toast('This browser has no Web MIDI — use Chrome or Edge on desktop to connect a synth', 'warn');
+      toast('Web MIDI is unavailable — use Chrome/Edge in a secure context (HTTPS or localhost); on Android connect through USB OTG', 'warn');
       return;
     }
     if (backingUpRef.current) {
@@ -1000,8 +1000,8 @@ export default function App() {
           step: 'access',
           title: 'MIDI permission denied',
           hint: denied
-            ? 'Allow MIDI + SysEx access for this site in the browser site settings, then retry. Web MIDI needs Chrome, Edge or Firefox on desktop.'
-            : 'The browser refused Web MIDI access. Use Chrome, Edge or Firefox on desktop and allow MIDI + SysEx when asked.',
+            ? 'Allow MIDI + SysEx access for this site in the browser site settings, then retry. Web MIDI needs Chrome, Edge or Firefox in a secure context (HTTPS/localhost).'
+            : 'The browser refused Web MIDI access. Use Chrome, Edge or Firefox in a secure context (HTTPS/localhost) and allow MIDI + SysEx when asked.',
         });
         return;
       }

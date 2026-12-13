@@ -293,7 +293,7 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
         <div className="set-field"><span className="set-label">Device mode</span><span className="set-static">{device.deviceMode}</span></div>
       )}
       {!device.midiSupported && (
-        <p className="set-note">This browser has no Web MIDI. Offline editing remains available; use Chrome or Edge on desktop to connect a synth.</p>
+        <p className="set-note">Web MIDI is unavailable here — either this browser lacks it (use Chrome or Edge, desktop or Android+OTG) or the page is served over plain HTTP instead of HTTPS/localhost. Offline editing remains available.</p>
       )}
       {device.midiSupported && (
         <>
