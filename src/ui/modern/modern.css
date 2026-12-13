@@ -116,11 +116,14 @@
 .perf-panel.wide .perf-row { grid-template-columns: repeat(4, minmax(68px, 1fr)); }
 .perf-tile { min-width: 0; text-align: center; border-radius: 7px; padding: 2px 1px 4px; }
 .perf-tile.active { background: color-mix(in srgb, var(--accent2), transparent 89%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent2), transparent 60%); }
-.perf-tile.unseen { opacity: .64; }
+/* unseen = hardware value not observed yet: the knob and reset stay interactive,
+   so keep them fully legible — signal the unknown state with a dashed frame and
+   the em-dash readout instead of dimming the whole tile below readable contrast */
+.perf-tile.unseen { outline: 1px dashed color-mix(in srgb, var(--dim), transparent 45%); outline-offset: -2px; }
 .perf-tile.disabled { opacity: .48; display: flex; min-height: 96px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .perf-title { font-size: 10px; line-height: 1.05; min-height: 18px; color: var(--dim); font-weight: 800; text-transform: uppercase; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
 .perf-tile.active .perf-title { color: var(--accent2-text); }
-.perf-tile button { font-size: 10px; padding: 1px 5px; opacity: .52; }
+.perf-tile button { font-size: 10px; padding: 1px 5px; opacity: .8; }
 .perf-tile button.hot { opacity: 1; color: var(--accent2-text); border-color: var(--accent2); box-shadow: 0 0 8px color-mix(in srgb, var(--accent2), transparent 65%); }
 .perf-empty, .perf-note { font-size: 10px; color: var(--dim); }
 .perf-handle {
