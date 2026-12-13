@@ -22,6 +22,7 @@ import {
   type ChainPos, type SeqChainBlock, type SeqLane, type SeqPattern, type SeqSong,
 } from './types';
 import { downloadBlob } from '../download';
+import { FocusOverlay } from '../design/FocusOverlay';
 
 export interface StepSequencerProps {
   host: SeqHost;
@@ -93,6 +94,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
   const [slotMsg, setSlotMsg] = useState('');
   const [zoom, setZoom] = useState(26);
   const [vzoom, setVzoom] = useState(15);
+  const [focusMode, setFocusMode] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
   /** song mode: which chain block is currently emitting (UI highlight); -1 = none */
   const [chainNow, setChainNow] = useState(-1);
@@ -496,7 +498,7 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
     };
   }, [lane.drums, activeKit]);
 
-  return (
+  const seqJsx = (
     <div className="seq-root" onKeyDown={onEditKey}>
       <div className="seq-lanebar" role="tablist" aria-label="sequencer lanes">
         {song.lanes.map((l, i) => (
@@ -709,6 +711,20 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
             <button type="button" className="seq-mode" title="step back" onClick={() => setEntryStep((st) => (st - paintLen + song.length * 8) % song.length)}>◀</button>
           </span>
         )}
+        <button
+          type="button"
+          className="seq-mode"
+          title="focus mode: fullscreen grid editing"
+          aria-label="expand sequencer grid to fullscreen focus mode"
+          onClick={() => {
+            // touch devices edit notes by finger — enter focus mode with a touch-friendly zoom
+            if (window.matchMedia('(pointer: coarse)').matches) {
+              setZoom((z) => Math.max(z, 32));
+              setVzoom((z) => Math.max(z, 18));
+            }
+            setFocusMode(true);
+          }}
+        >⛶</button>
       </div>
       <div className="seq-slots">
         <select value={loadedSlot} onChange={(e) => {
@@ -869,4 +885,10 @@ export function StepSequencer({ host, noteOnEvents, noteOffEvents, tempoValue, o
       />
     </div>
   );
+
+  return focusMode ? (
+    <FocusOverlay title="step sequencer" onClose={() => setFocusMode(false)}>
+      {seqJsx}
+    </FocusOverlay>
+  ) : seqJsx;
 }
