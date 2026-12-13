@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers static-assets deploy — serves the vite build output as-is.
+  // The app is a client-only SPA (Web MIDI runs in the browser); there is no worker script.
+  "name": "microx-editor",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
