@@ -962,3 +962,23 @@ plain modern controls, truncated-label direction decision (reveal vs two-line/wi
 combi mobile scroll affordance, arp mobile explainer length, toast overlap on mobile. User
 proposed a mobile "landscape/focus mode" overlay for arp/seq grid editing — under evaluation,
 leaning toward orientation-agnostic fullscreen zoom mode rather than forced rotation.
+
+## 2026-12-13 — unseen perf tile contrast + unified focus baseline
+
+- `.perf-tile.unseen` no longer opacity-dims the whole tile (knob + reset are interactive and
+  dropped below usable contrast). Unknown hardware state is now signaled by a dashed frame plus
+  the existing em-dash readout; reset buttons raised from .52 to .8 opacity. Screenshot evidence:
+  /tmp/microx-ux-fix3/perf-unseen-1440.png.
+- Baseline `:focus-visible` ring for plain interactive elements in system.css (`:where()`-scoped
+  to stay below component specificity; knob/joystick suppress it explicitly since their ring is a
+  box-shadow). Verified with real CDP Tab navigation: every button/input/select/switch in the chain
+  shows the same 2px theme ring; knob reports no outline. Tiles/selects/imports that previously
+  depended on browser defaults are now consistent across themes.
+
+**Mobile MIDI viability research (for the upcoming focus-mode decision):** Chrome for Android DOES
+support Web MIDI. The recurring "phone doesn't see the synth" failure is environmental: (1) vite dev
+binds localhost only without `--host`; (2) `localhost` typed on the phone is the phone itself — the
+Mac's LAN IP is required; (3) decisive: since Chrome 77 Web MIDI is not exposed on insecure origins,
+so `http://<lan-ip>:5173` loads the UI but `navigator.requestMIDIAccess` is absent. Dev workaround:
+Android chrome://flags `#unsafely-treat-insecure-origin-as-secure` with the LAN origin, or a tunnel/
+self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI permission prompt.
