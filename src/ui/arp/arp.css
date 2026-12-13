@@ -102,6 +102,27 @@
   border-left: 1px solid var(--arp-gridline, rgba(127, 127, 127, 0.14));
   cursor: pointer;
 }
+/* cells are real buttons for keyboard/AT access — strip the global button chrome
+   and the minimum-hit-area pseudo-element, both harmful inside a dense grid */
+button.arp-cell {
+  appearance: none;
+  padding: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  min-height: 0;
+}
+button.arp-cell::after { content: none; }
+button.arp-cell:focus-visible {
+  outline: 2px solid var(--mx-focus-ring, var(--arp-accent, #ff7a1a));
+  outline-offset: -2px;
+  z-index: 3;
+}
 .arp-cell.arp-beat, .arp-tick.arp-beat { border-left-color: var(--arp-beatline, rgba(127, 127, 127, 0.42)); }
 .arp-cell:hover { background: var(--arp-hover, rgba(127, 127, 127, 0.12)); }
 /* columns beyond the pattern length: data exists but never plays */

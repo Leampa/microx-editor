@@ -9,7 +9,7 @@
  *
  * The patch prop is treated as immutable — replace it, never mutate it in place.
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Patch } from '../../core/model';
 import { patchName, slotLabel } from '../../core/model';
 import {
@@ -94,6 +94,9 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
   const editable = !!onPatchChange;
   const [zoom, setZoom] = useState(22);
   const [selected, setSelected] = useState(0);
+  // roving-tabstop position for grid keyboard navigation — mouse clicks and
+  // arrow keys both move it, so Tab always re-enters the grid where you left off
+  const [focusPos, setFocusPos] = useState({ s: 0, t: 0 });
   const [editMode, setEditMode] = useState<'select' | 'paint'>('select');
   const [clipboard, setClipboard] = useState<ArpStep | null>(null);
   const [error, setError] = useState('');
@@ -368,6 +371,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
 
   const cellDown = (stepIndex: number, tone: number) => {
     setSelected(stepIndex);
+    setFocusPos({ s: stepIndex, t: tone });
     if (!editable || editMode === 'select') {
       paint.current = null;
       return;
@@ -385,6 +389,40 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
     const on = paint.current;
     if (stepToneActive(cur.steps[stepIndex]!, tone) === on) return;
     edit((d) => { d.steps[stepIndex]!.toneMask = maskSet(d.steps[stepIndex]!.toneMask, tone, on); });
+  };
+
+  // Keyboard editing is mode-independent: Enter inspects the step, Space toggles
+  // the tone cell. Mouse keeps the select/paint modes because of drag-painting.
+  const cellKeyToggle = (stepIndex: number, tone: number) => {
+    setSelected(stepIndex);
+    if (!editable) return;
+    edit((d) => { d.steps[stepIndex]!.toneMask = maskFlip(d.steps[stepIndex]!.toneMask, tone); });
+  };
+  const cellKeyDown = (e: ReactKeyboardEvent, stepIndex: number, tone: number) => {
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+    };
+    const move = moves[e.key];
+    if (move) {
+      e.preventDefault();
+      const ns = clamp(stepIndex + move[0], 0, ARP_STEP_COUNT - 1);
+      const nt = clamp(tone + move[1], 0, ARP_TONE_COUNT - 1);
+      setFocusPos({ s: ns, t: nt });
+      (e.currentTarget as HTMLElement).closest('.arp-grid')
+        ?.querySelector<HTMLElement>(`[data-step="${ns}"][data-tone="${nt}"]`)?.focus();
+      return;
+    }
+    // preventDefault keeps the key from ALSO producing a click on the button —
+    // keyboard behavior lives entirely here, pointer behavior in pointerdown
+    if (e.key === ' ') {
+      e.preventDefault();
+      setFocusPos({ s: stepIndex, t: tone });
+      cellKeyToggle(stepIndex, tone);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      setFocusPos({ s: stepIndex, t: tone });
+      setSelected(stepIndex);
+    }
   };
 
   const orderedInput = live ? (live.sort ? [...live.inputNotes].sort((a, b) => a - b) : live.inputNotes) : [];
@@ -711,12 +749,19 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
                   on ? 'arp-on' : '',
                 ].join(' ');
                 return (
-                  <div
+                  <button
                     key={s}
+                    type="button"
+                    data-step={s}
+                    data-tone={t}
                     className={cls}
                     title={cellTitle(st, s, t)}
+                    tabIndex={focusPos.s === s && focusPos.t === t ? 0 : -1}
+                    aria-pressed={on}
+                    aria-label={`step ${s + 1} tone ${t}: ${on ? 'on' : 'off'}`}
                     onPointerDown={(e) => { if (e.button === 0) cellDown(s, t); }}
                     onPointerEnter={() => cellEnter(s, t)}
+                    onKeyDown={(e) => cellKeyDown(e, s, t)}
                   >
                     {on && (
                       <div
@@ -734,7 +779,7 @@ export default function ArpPatternViewer({ patch, onPatchChange, onLiveEdit, liv
                         }}
                       />
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </Fragment>
