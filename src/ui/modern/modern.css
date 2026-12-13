@@ -124,20 +124,34 @@
 .perf-tile button.hot { opacity: 1; color: var(--accent2-text); border-color: var(--accent2); box-shadow: 0 0 8px color-mix(in srgb, var(--accent2), transparent 65%); }
 .perf-empty, .perf-note { font-size: 10px; color: var(--dim); }
 .perf-handle {
-  width: 24px; flex: 0 0 24px; align-self: stretch; min-height: 180px; position: sticky; top: var(--mx-rail-top, 66px);
+  width: 24px; flex: 0 0 24px; align-self: flex-start; min-height: 180px; position: sticky; top: var(--mx-rail-top, 66px);
+  z-index: 20; border: 1px solid var(--edge);
   border-radius: 8px; padding: 7px 2px; font-size: 10px; font-weight: 900; letter-spacing: .1em;
   color: var(--accent-text); background: color-mix(in srgb, var(--panel), transparent 5%); box-shadow: 0 5px 16px var(--shadow);
   writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; gap: 8px;
+  cursor: pointer;
 }
+.perf-handle:hover { border-color: var(--accent); color: var(--accent-text); }
+.perf-handle-long, .perf-caret { display: none; }
 .perf-handle.left { order: -1; }
 .perf-handle em { font-style: normal; color: var(--accent2-text); }
 .perf-handle.active { color: var(--accent2-text); border-color: var(--accent2); box-shadow: 0 0 15px color-mix(in srgb, var(--accent2), transparent 52%); }
 @media (max-width: 900px) {
   .modern-wrap { flex-direction: column; }
-  .perf-panel, .perf-panel.wide { width: 100%; flex-basis: auto; position: static; }
-  .perf-panel.left, .perf-handle.left { order: 0; }
+  /* rail moves before the module grid — as a full-width block in DOM order it
+     was buried thousands of pixels below the fold */
+  .perf-panel, .perf-handle { order: -1; }
+  .perf-panel, .perf-panel.wide { width: 100%; flex-basis: auto; position: static; max-height: 75vh; }
   .perf-row, .perf-panel.wide .perf-row { grid-template-columns: repeat(4, minmax(58px, 1fr)); }
-  .perf-handle { width: 100%; flex-basis: auto; min-height: 24px; writing-mode: horizontal-tb; }
+  .perf-handle {
+    width: 100%; flex-basis: auto; min-height: 34px; writing-mode: horizontal-tb;
+    padding: 7px 10px; font-size: 11px; gap: 10px;
+    /* not sticky here: the wrapping mobile header has no fixed height to offset
+       against, and a stuck bar would slide underneath it */
+    position: static;
+  }
+  .perf-handle-long { display: inline; font-weight: 600; letter-spacing: .04em; color: var(--dim); }
+  .perf-caret { display: inline; transform: rotate(90deg); font-size: 12px; }
 }
 .perf-actions { display: flex; justify-content: center; gap: 3px; }
 .perf-actions button:disabled { opacity: .25; }

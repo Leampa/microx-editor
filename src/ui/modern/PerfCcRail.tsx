@@ -99,9 +99,15 @@ export interface PerfCcRailProps {
   onSendArpNrpn: (key: string, value: number) => void;
 }
 
+const NARROW_MQ = '(max-width: 900px)';
+const narrowNow = () => typeof window !== 'undefined' && window.matchMedia(NARROW_MQ).matches;
+
 /** Floating realtime-control panel: 4 physical knob positions × A/B/C banks. */
 export default function PerfCcRail({ editor, values, arpCtl, onReset, onSendArpNrpn }: PerfCcRailProps) {
-  const [open, setOpen] = useState(true);
+  // Form-factor default: open side rail on wide layouts, collapsed handle on
+  // narrow ones — the full-width panel would otherwise bury or shove the modules.
+  const [isNarrow, setIsNarrow] = useState(narrowNow);
+  const [open, setOpen] = useState(() => !narrowNow());
   const [manualClosed, setManualClosed] = useState(false);
   const [side, setSide] = useState<'left' | 'right'>('right');
   const [wide, setWide] = useState(false);
@@ -115,8 +121,23 @@ export default function PerfCcRail({ editor, values, arpCtl, onReset, onSendArpN
   const hasActivity = Object.keys(values).length > 0 || Object.keys(arpCtl).length > 0;
 
   useEffect(() => {
-    if (!manualClosed && hasActivity) setOpen(true);
-  }, [values, arpCtl, manualClosed, hasActivity]);
+    const mq = window.matchMedia(NARROW_MQ);
+    const onChange = () => {
+      // Crossing the breakpoint resets to that form factor's default; manual
+      // toggles afterwards win until the next crossing.
+      setIsNarrow(mq.matches);
+      setOpen(!mq.matches);
+      setManualClosed(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    // Activity auto-opens the desktop rail; on narrow layouts the handle already
+    // badges the active count, and opening would push the module grid downward.
+    if (!manualClosed && hasActivity && !isNarrow) setOpen(true);
+  }, [values, arpCtl, manualClosed, hasActivity, isNarrow]);
 
   if (!editor && !hasActivity) return null;
 
@@ -133,7 +154,7 @@ export default function PerfCcRail({ editor, values, arpCtl, onReset, onSendArpN
         className={`perf-handle ${side}${activeCount ? ' active' : ''}`}
         onClick={() => { setOpen(true); setManualClosed(false); }}
         title="Open realtime controls"
-      ><span>PERF</span>{activeCount ? <em>{activeCount}</em> : null}</button>
+      ><span>PERF</span><span className="perf-handle-long">Realtime controls</span>{activeCount ? <em>{activeCount}</em> : null}<span className="perf-caret" aria-hidden="true">▸</span></button>
     );
   }
 
