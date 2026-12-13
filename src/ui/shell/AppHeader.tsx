@@ -10,7 +10,7 @@ import { SPEC, isParam, type ParamField } from '../../core/spec';
 import { Knob } from '../design/Knob';
 import { usePrefs, setPref, fieldKey } from './prefs';
 
-export type HeaderStatus = 'offline' | 'connecting' | 'connected' | 'live' | 'error' | 'demo';
+export type HeaderStatus = 'offline' | 'connecting' | 'connected' | 'live' | 'error' | 'demo' | 'disconnected';
 
 const STATUS_LABEL: Record<HeaderStatus, string> = {
   offline: 'offline',
@@ -19,6 +19,7 @@ const STATUS_LABEL: Record<HeaderStatus, string> = {
   live: 'live sync',
   error: 'error',
   demo: 'demo mode',
+  disconnected: 'disconnected',
 };
 
 export interface LastParam { name: string; value: number }

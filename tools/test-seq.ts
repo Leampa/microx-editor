@@ -5,7 +5,7 @@
  */
 import { SeqEngine, type SeqHost } from '../src/ui/seq/engine';
 import { SeqRecorder } from '../src/ui/seq/recorder';
-import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, chainBlockPattern, type SeqPattern, type SeqSong } from '../src/ui/seq/types';
+import { emptyPattern, addNote, hasNote, notesAt, serializePattern, parsePattern, normalizePattern, normalizeSong, emptySong, mergeSong, serializeSong, parseSong, chainStart, chainAdvance, chainBlockPattern, chainStagePosition, type SeqPattern, type SeqSong } from '../src/ui/seq/types';
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = '') {
@@ -27,6 +27,15 @@ function fakeHost() {
 }
 const on = (note: number, vel: number) => [0x90, note, vel];
 const off = (note: number) => [0x80, note, 0];
+function tickAdvance(host: ReturnType<typeof fakeHost>, eng: SeqEngine, ms: number) {
+  let left = ms;
+  while (left > 0) {
+    const step = Math.min(25, left);
+    host.advance(step);
+    eng.tick();
+    left -= step;
+  }
+}
 
 // -- basic ordering & timing --------------------------------------------------
 {
@@ -40,13 +49,13 @@ const off = (note: number) => [0x80, note, 0];
   eng.play();
   // tick already ran inside play(): window = 0..100 → step0 on at t=0, off pending at 125
   check('step0 note-on at t=0', host.events.some((e) => e.bytes.join() === on(60, 100).join() && e.at === 0));
-  host.advance(30); eng.tick(); // window 30..130 → step1 (empty) at 125, off of 60 at 125 emitted
+  tickAdvance(host, eng, 30); // window 30..130 → step1 (empty) at 125, off of 60 at 125 emitted
   check('note 60 off at 125', host.events.some((e) => e.bytes.join() === off(60).join() && e.at === 125));
-  host.advance(130); eng.tick(); // now=160, window ..260 → step2 at 250
+  tickAdvance(host, eng, 130); // now=160, window ..260 → step2 at 250
   check('step2 note-on at 250', host.events.some((e) => e.bytes.join() === on(64, 90).join() && e.at === 250));
   check('note 64 gate=2 → off at 500 pending, not yet sent', !host.events.some((e) => e.bytes.join() === off(64).join()));
-  host.advance(200); eng.tick(); // now=360 window ..460 → step3 empty
-  host.advance(200); eng.tick(); // now=560 window ..660 → wraps: step4 = step0 at 625; offs for 64 at 500 emitted
+  tickAdvance(host, eng, 200); // now=360 window ..460 → step3 empty
+  tickAdvance(host, eng, 200); // now=560 window ..660 → wraps: step4 = step0; offs for 64 at 500 emitted
   check('note 64 off at 500', host.events.some((e) => e.bytes.join() === off(64).join() && e.at === 500));
   check('loop wraps: note 60 again at 625', host.events.filter((e) => e.bytes.join() === on(60, 100).join()).length === 2);
   eng.stop();
@@ -65,7 +74,7 @@ const off = (note: number) => [0x80, note, 0];
   eng.setPattern(p);
   eng.setSwing(50); // odd steps delayed 50% of a step = 62.5 ms
   eng.play();
-  host.advance(300); eng.tick();
+  tickAdvance(host, eng, 300);
   const ev1 = host.events.find((e) => e.bytes.join() === on(60, 100).join());
   const ev2 = host.events.find((e) => e.bytes.join() === on(62, 100).join());
   check('odd step 1 at 125+62.5', ev1?.at === 187.5, `got ${ev1?.at}`);
@@ -73,20 +82,58 @@ const off = (note: number) => [0x80, note, 0];
   eng.dispose();
 }
 
-// -- overlapping same-pitch gates tie ------------------------------------------
+// -- overlapping same-pitch gates retrigger with an early off --------------------
+// hardware-verified on the microX: dropping the overlapping off leaves note-ons
+// unpaired, the synth stacks voices and the note hangs like a latch. A step
+// sequencer must retrigger instead: the previous instance is released 1 ms
+// before the new attack.
 {
-  console.log('overlapping gates tie');
+  console.log('overlapping gates retrigger');
   const host = fakeHost();
   const eng = new SeqEngine(host, { autoClock: false });
   let p = emptyPattern(4, 4);
-  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2 }); // 0..250
-  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // 125..375 — retriggers before the first off
+  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2 }); // on@0, gate would end at 250
+  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // on@125 — overlaps the first gate
   eng.setPattern(p);
   eng.play();
-  host.advance(500); eng.tick();
-  const offs60 = host.events.filter((e) => e.bytes.join() === off(60).join());
-  check('stale off at 250 dropped (notes tied)', !offs60.some((e) => e.at === 250), JSON.stringify(offs60));
-  check('single final off at 375', offs60.length === 1 && offs60[0]!.at === 375, JSON.stringify(offs60));
+  tickAdvance(host, eng, 500);
+  const evs60 = host.events.filter((e) => e.bytes[1] === 60);
+  const ons60 = evs60.filter((e) => e.bytes[0] === 0x90);
+  const offs60 = evs60.filter((e) => e.bytes[0] === 0x80);
+  // the pairing invariant: at most one unclosed note-on per pitch at any point
+  // in the stream — a second attack is always preceded by the previous release
+  let open60 = 0;
+  let maxOpen60 = 0;
+  for (const e of evs60) {
+    open60 += e.bytes[0] === 0x90 ? 1 : -1;
+    maxOpen60 = Math.max(maxOpen60, open60);
+  }
+  check('never two simultaneous unclosed note-ons of one pitch', maxOpen60 <= 1 && ons60.length >= 2, `maxOpen ${maxOpen60}`);
+  const firstOnIdx = host.events.findIndex((e) => e.bytes.join() === on(60, 100).join());
+  const secondOnIdx = host.events.findIndex((e, i) => i > firstOnIdx && e.bytes.join() === on(60, 100).join());
+  const earlyOffIdx = host.events.findIndex((e, i) => i > firstOnIdx && i < secondOnIdx && e.bytes.join() === off(60).join());
+  check('early off emitted between the two attacks', earlyOffIdx > firstOnIdx, `idx on ${firstOnIdx} off ${earlyOffIdx} on ${secondOnIdx}`);
+  check('early off lands 1 ms before the retrigger', offs60.some((e) => e.at === 124), JSON.stringify(offs60.map((e) => e.at)));
+  check('stale off at 250 never fires', !offs60.some((e) => e.at === 250), JSON.stringify(offs60.map((e) => e.at)));
+  check('final off at the second gate end (375)', offs60.some((e) => e.at === 375), JSON.stringify(offs60.map((e) => e.at)));
+  eng.dispose();
+}
+
+// -- overlapping retriggers respect lane channels ---------------------------------
+{
+  console.log('overlapping gates per channel');
+  const host = fakeHost();
+  const eng = new SeqEngine(host, { autoClock: false, channel: 0 });
+  let p = emptyPattern(4, 4);
+  p = addNote(p, 0, { note: 60, velocity: 100, gate: 2, ch: 5 });
+  p = addNote(p, 1, { note: 60, velocity: 100, gate: 2 }); // engine channel 0 — must not cut the ch-5 note
+  eng.setPattern(p);
+  eng.play();
+  tickAdvance(host, eng, 500);
+  const offCh5 = host.events.filter((e) => e.bytes.join() === [0x85, 60, 0].join());
+  const offCh0 = host.events.filter((e) => e.bytes.join() === off(60).join());
+  check('lane-channel note never cut early by another channel’s retrigger', offCh5.length === 1 && offCh5[0]!.at === 250, JSON.stringify(offCh5.map((e) => e.at)));
+  check('engine-channel note unaffected: single normal off at its own gate end (375)', offCh0.length === 1 && offCh0[0]!.at === 375, JSON.stringify(offCh0.map((e) => e.at)));
   eng.dispose();
 }
 
@@ -148,6 +195,24 @@ const off = (note: number) => [0x80, note, 0];
   check('roundtrip preserves events', round?.events[3]?.[0]?.note === 60 && round.events[3]![0]!.gate === 1.5);
   check('normalize drops out-of-range steps', normalizePattern({ length: 4, stepsPerBeat: 4, events: { 9: [{ note: 60, velocity: 100, gate: 1 }] } }).events[9] === undefined);
   check('garbage json → null', parsePattern('{broken') === null);
+}
+
+console.log('song length editing');
+{
+  let song = emptySong(64, 4);
+  song = { ...song, lanes: [{ ...song.lanes[0]!, events: {
+    20: [{ note: 60, velocity: 100, gate: 1 }],
+    40: [{ note: 64, velocity: 90, gate: 1 }],
+  } }] };
+  const shrunk = normalizeSong({ ...song, length: 32 });
+  check('shrinking keeps visible events', shrunk.lanes[0]!.events[20]?.[0]?.note === 60);
+  check('shrinking preserves hidden events beyond the loop end', shrunk.lanes[0]!.events[40]?.[0]?.note === 64);
+  const reextended = normalizeSong({ ...shrunk, length: 64 });
+  check('re-extending restores preserved events', reextended.lanes[0]!.events[40]?.[0]?.note === 64);
+  const roundtrip = parseSong(serializeSong(shrunk));
+  check('song files roundtrip hidden preserved events', roundtrip?.lanes[0]?.events[40]?.[0]?.note === 64);
+  const tooFar = normalizeSong({ ...song, lanes: [{ ...song.lanes[0]!, events: { 70: [{ note: 60, velocity: 100, gate: 1 }] } }] });
+  check('events beyond the 64-step editable maximum are still dropped', tooFar.lanes[0]!.events[70] === undefined);
 }
 
 // ---- recorder: durations, chords, loop wrap, finalize -----------------------------------------
@@ -379,6 +444,115 @@ console.log('recorder durations');
   for (let i = 0; i < 7; i++) { pos = chainAdvance(chain, pos); seq.push(pos.entry); }
   // A(×2) B(×1) C(×3) then wraps: entries emit for bars 0,1|2|3,4,5|6,7...
   check('chain order + repeats + wrap', seq.join(',') === '0,0,1,2,2,2,0,0', seq.join(','));
+}
+
+
+// ---- regression: same-pitch gate-1 retriggers order offs before ons --------------------------
+{
+  console.log('same-pitch gate-1 retrigger ordering');
+  const run = (swing: number, steps: number[]) => {
+    const host = fakeHost();
+    const eng = new SeqEngine(host, { autoClock: false });
+    let p = emptyPattern(4, 4);
+    for (const step of steps) p = addNote(p, step, { note: 60, velocity: 100, gate: 1 });
+    eng.setPattern(p);
+    eng.setSwing(swing);
+    eng.play();
+    for (let i = 0; i < 40; i++) { host.advance(25); eng.tick(); }
+    const evs = host.events
+      .filter((e) => e.bytes[1] === 60 && (e.bytes[0] === 0x90 || e.bytes[0] === 0x80))
+      .map((e) => ({ on: e.bytes[0] === 0x90, at: e.at! }));
+    // the transport loops forever, so the newest ON can legitimately be pending;
+    // ordering and closure assertions cover the completed prefix before it
+    while (evs.length && evs[evs.length - 1]!.on) evs.pop();
+    let alternating = evs.length > 0 && evs[0]!.on;
+    for (let i = 1; i < evs.length; i++) if (evs[i]!.on === evs[i - 1]!.on) alternating = false;
+    const everyOnClosed = evs.every((e, i) => !e.on || evs.slice(i + 1).some((x) => !x.on && x.at >= e.at));
+    eng.dispose();
+    return { alternating, everyOnClosed, count: evs.length };
+  };
+  const plain = run(0, [0, 1, 2]);
+  check('gate-1 retriggers alternate ON/OFF in emission order', plain.alternating && plain.count >= 10, `count ${plain.count}`);
+  check('every gate-1 retrigger ON has a same-or-later OFF', plain.everyOnClosed);
+  // swing pushes odd steps into the next even step, so consecutive same-pitch hits
+  // overlap — the retrigger must still alternate strictly (hardware phase-B scenario:
+  // unpaired note-ons stacked voices and hung the synth like a latch)
+  const swung = run(50, [0, 1, 2, 3]);
+  check('swing-50 consecutive hits alternate ON/OFF strictly', swung.alternating, `count ${swung.count}`);
+  check('every swung retrigger ON has a same-or-later OFF', swung.everyOnClosed);
+}
+
+// ---- regression: swing is carried by output timestamps ----------------------------------------
+{
+  console.log('swing timestamps');
+  const host = fakeHost();
+  const eng = new SeqEngine(host, { autoClock: false });
+  let p = emptyPattern(4, 4);
+  for (const step of [0, 1, 2, 3]) p = addNote(p, step, { note: 60 + step, velocity: 100, gate: 1 });
+  eng.setPattern(p);
+  eng.setSwing(30); // 30% of a 125 ms step = 37.5 ms on odd steps
+  eng.play();
+  for (let i = 0; i < 20; i++) { host.advance(25); eng.tick(); }
+  const firstOn = (note: number) => host.events.find((e) => e.bytes[0] === 0x90 && e.bytes[1] === note)?.at;
+  check('even steps keep their base timestamps', firstOn(60) === 0 && firstOn(62) === 250, `${firstOn(60)},${firstOn(62)}`);
+  check('odd steps are delayed by swing% of a step', firstOn(61) === 162.5 && firstOn(63) === 412.5, `${firstOn(61)},${firstOn(63)}`);
+  eng.dispose();
+}
+
+// ---- regression: panic closes note-ons already queued in the future -----------------------------
+{
+  console.log('panic future-note safety');
+  const host = fakeHost();
+  const eng = new SeqEngine(host, { autoClock: false });
+  let p = emptyPattern(8, 4);
+  p = addNote(p, 0, { note: 60, velocity: 100, gate: 8 });
+  p = addNote(p, 1, { note: 60, velocity: 100, gate: 8 });
+  eng.setPattern(p);
+  eng.play();
+  host.advance(50); eng.tick(); // step 1 at t=125 is now queued in the output future
+  eng.stop();
+  const timeline = host.events
+    .filter((e) => e.bytes[1] === 60)
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const onTimes = timeline.filter((e) => e.bytes[0] === 0x90).map((e) => e.at!);
+  const offTimes = timeline.filter((e) => e.bytes[0] === 0x80).map((e) => e.at!);
+  check('panic covers every queued ON with a later-or-equal OFF',
+    onTimes.length >= 2 && onTimes.every((t) => offTimes.some((o) => o >= t)),
+    `on ${onTimes.join(',')} off ${offTimes.join(',')}`);
+  check('panic posts an OFF after the newest queued ON', offTimes.some((o) => o > Math.max(...onTimes)), `on ${onTimes.join(',')} off ${offTimes.join(',')}`);
+  eng.dispose();
+}
+
+// ---- regression: throttled ticks skip stale notes but not step listeners -------------------------
+{
+  console.log('background lag catch-up');
+  const host = fakeHost();
+  const eng = new SeqEngine(host, { autoClock: false });
+  let p = emptyPattern(8, 4);
+  for (let step = 0; step < 8; step++) p = addNote(p, step, { note: 60 + step, velocity: 100, gate: 1 });
+  eng.setPattern(p);
+  const heard: number[] = [];
+  eng.onStep((step) => heard.push(step));
+  eng.play();
+  heard.length = 0;
+  host.events.length = 0;
+  host.advance(2000);
+  eng.tick();
+  const ons = host.events.filter((e) => e.bytes[0] === 0x90);
+  check('no catch-up burst for steps older than 50 ms', ons.every((e) => (e.at ?? 0) >= 1950), JSON.stringify(ons.map((e) => e.at)));
+  check('step listeners still fire for skipped steps including step 0', heard.filter((s) => s === 0).length === 2 && heard.length === 16, `heard ${heard.join(',')}`);
+  check('playback resumes on the next on-time step', ons.some((e) => e.at === 2000), JSON.stringify(ons.map((e) => e.at)));
+  eng.dispose();
+}
+
+// ---- regression: pause/stop chain staging decision -----------------------------------------------
+{
+  console.log('chain pause/stop staging');
+  const chain = [{ lanes: [0], repeats: 2 }, { lanes: [1], repeats: 3 }];
+  const mid = { entry: 1, barsLeft: 2 };
+  check('pause keeps the current chain position', chainStagePosition(chain, mid, true, null) === mid);
+  check('stop restages the chain start', chainStagePosition(chain, mid, false, null)?.entry === 0);
+  check('stop restages a valid cue', chainStagePosition(chain, mid, false, 1)?.entry === 1 && chainStagePosition(chain, mid, false, 1)?.barsLeft === 3);
 }
 
 console.log(failures ? `\n${failures} FAILURES` : '\nall sequencer engine + recorder checks passed');

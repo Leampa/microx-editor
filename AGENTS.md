@@ -25,3 +25,8 @@ npx tsx tools/test-seq.ts  # sequencer pure-logic tests
 SysEx + capture replies. `tools/mac/midimsg send|listen` — channel messages.
 MIDI implementation doc: `docs/vendor/x50-midiimp/X50_microX_MIDIimp/X50_microX_MIDIimp.TXT`.
 Working log + session handoffs: `REFACTOR_UI_UX_LOG.md`.
+
+## Persistence warning
+
+A SysEx GLOBAL dump (func 0x51) written to the synth persists across power cycles (hardware-verified). Never send one as part of
+normal editing; Global is view-only unless an explicit, clearly labelled persistent-write feature is added.

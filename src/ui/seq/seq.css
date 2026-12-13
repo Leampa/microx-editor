@@ -8,7 +8,7 @@
   font-size: 13px;
   padding: 5px 9px;
 }
-.seq-play.seq-active { border-color: var(--mx-accent); color: var(--mx-accent); box-shadow: 0 0 8px color-mix(in srgb, var(--mx-accent) 40%, transparent); }
+.seq-play.seq-active { border-color: var(--mx-accent); color: var(--mx-accent-text); box-shadow: 0 0 8px color-mix(in srgb, var(--mx-accent) 40%, transparent); }
 .seq-rec { color: var(--mx-danger); }
 .seq-rec.seq-active {
   border-color: var(--mx-danger);
@@ -27,8 +27,8 @@
 .seq-ctl input[type='number'] { width: 52px; font-variant-numeric: tabular-nums; }
 .seq-ctl input[type='range'] { width: 64px; padding: 0; }
 .seq-val { font-family: ui-monospace, Menlo, monospace; color: var(--mx-text); min-width: 3em; font-variant-numeric: tabular-nums; }
-.seq-rechint { margin: 0; font-size: 11.5px; color: var(--mx-accent-2); }
-.seq-velhint { font-size: 10px; color: var(--mx-accent-2); font-family: ui-monospace, Menlo, monospace; }
+.seq-rechint { margin: 0; font-size: 11.5px; color: var(--mx-accent2-text); }
+.seq-velhint { font-size: 10px; color: var(--mx-accent2-text); font-family: ui-monospace, Menlo, monospace; }
 
 .seq-click, .seq-mode {
   font-size: 10px;
@@ -56,7 +56,7 @@
   border-radius: 3px;
   padding: 1px 3px;
 }
-.seq-templink { color: var(--mx-accent); font-size: 9px; letter-spacing: 0.04em; }
+.seq-templink { color: var(--mx-accent-text); font-size: 10px; letter-spacing: 0.04em; }
 .seq-editpanel {
   display: flex;
   flex-wrap: wrap;
@@ -68,9 +68,9 @@
   background: color-mix(in srgb, var(--mx-accent-2) 7%, transparent);
   margin: 4px 0;
 }
-.seq-editname { font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--mx-accent-2); text-transform: uppercase; }
+.seq-editname { font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--mx-accent2-text); text-transform: uppercase; }
 .seq-editpanel input[type='number'] { width: 52px; }
-.seq-reclive { color: var(--mx-accent-2); font-weight: 700; animation: seq-recpulse 1.2s ease-in-out infinite; }
+.seq-reclive { color: var(--mx-accent2-text); font-weight: 700; animation: seq-recpulse 1.2s ease-in-out infinite; }
 @keyframes seq-recpulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .seq-reclive { animation: none; } }
 
@@ -81,8 +81,8 @@
 .seq-gridnav { flex: 0 0 14px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0; }
 .seq-navtrack { position: relative; flex: 1 1 auto; width: 5px; border-radius: 3px; background: color-mix(in srgb, var(--mx-text) 8%, transparent); cursor: pointer; }
 .seq-navthumb { position: absolute; left: 0; right: 0; border-radius: 3px; background: color-mix(in srgb, var(--mx-accent) 55%, transparent); }
-.seq-navfit { font-size: 10px; line-height: 14px; padding: 0 2px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
-.seq-navfit:hover { color: var(--mx-accent); }
+.seq-navfit, .seq-navoct { font-size: 10px; line-height: 14px; padding: 0 2px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-navfit:hover, .seq-navoct:hover { color: var(--mx-accent-text); }
 
 .seq-row { display: flex; align-items: stretch; }
 .seq-row + .seq-row { border-top: 1px solid color-mix(in srgb, var(--mx-module-border) 55%, transparent); }
@@ -90,7 +90,7 @@
 
 .seq-rowlabel {
   flex: 0 0 38px;
-  font: 9px/1 ui-monospace, Menlo, monospace;
+  font: 10px/1 ui-monospace, Menlo, monospace;
   color: var(--mx-dim);
   display: inline-flex;
   align-items: center;
@@ -113,7 +113,7 @@
   user-select: none;
 }
 .seq-stepno.seq-beat { color: var(--mx-text); font-weight: 700; }
-.seq-stepno.seq-playhead { color: var(--mx-accent); }
+.seq-stepno.seq-playhead { color: var(--mx-accent-text); }
 
 .seq-head { border-bottom: 1px solid var(--mx-module-border); background: var(--mx-panel); }
 
@@ -166,8 +166,8 @@
 
 /* step-entry cursor + wrapped tails */
 .seq-stepno.seq-clickable { cursor: pointer; }
-.seq-stepno.seq-clickable:hover { color: var(--mx-accent); }
-.seq-stepno.seq-entrystep { color: var(--mx-accent-2); text-decoration: underline; text-underline-offset: 3px; }
+.seq-stepno.seq-clickable:hover { color: var(--mx-accent-text); }
+.seq-stepno.seq-entrystep { color: var(--mx-accent2-text); text-decoration: underline; text-underline-offset: 3px; }
 .seq-cell.seq-entrystep { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mx-accent-2) 55%, transparent); }
 .seq-notebar-wrap { opacity: 0.85; border-left: 2px dotted color-mix(in srgb, var(--mx-accent) 70%, transparent); border-radius: 0; }
 .seq-entryctl { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; color: var(--mx-text-dim, var(--mx-text)); }
@@ -192,14 +192,14 @@
 .seq-lane .seq-lanedot { width: 5px; height: 5px; border-radius: 50%; background: var(--mx-accent-2); }
 .seq-lane.seq-muted { opacity: 0.45; }
 .seq-lane .seq-minibtn {
-  font-size: 8px; padding: 0 3px; line-height: 12px; border-radius: 2px;
+  font-size: 10px; padding: 0 3px; line-height: 12px; border-radius: 2px;
   border: 1px solid var(--mx-module-border); background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer;
 }
 .seq-lane .seq-minibtn.seq-on { background: var(--mx-accent-2); color: var(--mx-panel); border-color: var(--mx-accent-2); }
 .seq-lane .seq-minibtn.seq-solo-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
 .seq-lane .seq-minibtn.seq-dr-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
 .seq-lane .seq-minibtn:disabled { opacity: 0.35; cursor: default; }
-.seq-kitname { font-size: 8px; color: var(--mx-dim); letter-spacing: 0.04em; align-self: center; padding: 0 4px; white-space: nowrap; }
+.seq-kitname { font-size: 10px; color: var(--mx-dim); letter-spacing: 0.04em; align-self: center; padding: 0 4px; white-space: nowrap; }
 .seq-rowlabel .seq-grptag {
   font: 7px/1 ui-monospace, Menlo, monospace;
   color: var(--mx-panel);
@@ -210,8 +210,8 @@
   font-style: normal;
 }
 .seq-rowlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.seq-drums .seq-rowlabel { flex-basis: 92px; font-size: 8px; justify-content: flex-start; padding-left: 4px; padding-right: 3px; }
-.seq-lane select { font-size: 8px; padding: 0 1px; max-width: 40px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
+.seq-drums .seq-rowlabel { flex-basis: 92px; font-size: 10px; justify-content: flex-start; padding-left: 4px; padding-right: 3px; }
+.seq-lane select { font-size: 10px; padding: 0 1px; max-width: 40px; background: var(--mx-panel); color: var(--mx-text); border: 1px solid var(--mx-module-border); border-radius: 2px; }
 .seq-ghost { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 1px; border: 1px dashed color-mix(in srgb, var(--mx-text) 30%, transparent); pointer-events: none; z-index: 1; opacity: 0.5; }
 .seq-ghost-1 { border-color: color-mix(in srgb, var(--mx-accent-2) 60%, transparent); }
 .seq-ghost-2 { border-color: color-mix(in srgb, #5aa9e6 55%, transparent); }
@@ -228,7 +228,7 @@
 /* song-mode chain: section columns */
 .seq-songmode { display: inline-flex; gap: 3px; margin-left: auto; }
 .seq-chainbar { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
-.seq-chainlabel { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mx-text-dim, var(--mx-text)); margin-top: 18px; }
+.seq-chainlabel { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mx-text-dim, var(--mx-text)); margin-top: 18px; }
 .seq-sections { display: flex; align-items: stretch; gap: 5px; overflow-x: auto; max-width: 100%; padding: 1px; }
 
 .seq-section {
@@ -242,10 +242,10 @@
 
 .seq-sechead { display: flex; align-items: center; gap: 2px; }
 .seq-sechead .seq-seccuebtn {
-  font-size: 8px; padding: 0 3px; line-height: 14px; border: 1px solid var(--mx-module-border); border-radius: 2px;
+  font-size: 10px; padding: 0 3px; line-height: 14px; border: 1px solid var(--mx-module-border); border-radius: 2px;
   background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer;
 }
-.seq-sechead .seq-seccuebtn:hover { color: var(--mx-accent); border-color: var(--mx-accent); }
+.seq-sechead .seq-seccuebtn:hover { color: var(--mx-accent-text); border-color: var(--mx-accent); }
 .seq-sechead .seq-seccuebtn.seq-on { background: var(--mx-accent); color: var(--mx-panel); border-color: var(--mx-accent); }
 .seq-secname {
   flex: 1 1 auto; min-width: 0; font: 600 9px/1.4 ui-monospace, Menlo, monospace; letter-spacing: 0.04em;
@@ -253,32 +253,31 @@
 }
 .seq-secname:focus { outline: none; border-bottom-color: var(--mx-accent); }
 .seq-secname::placeholder { color: var(--mx-text-dim, var(--mx-text)); font-weight: 400; }
-.seq-sechead > button:last-child { font-size: 8px; padding: 0 3px; line-height: 13px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-sechead > button:last-child { font-size: 10px; padding: 0 3px; line-height: 13px; border: none; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
 .seq-sechead > button:last-child:hover { color: var(--mx-text); }
 
 .seq-seclanes { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-height: 22px; justify-content: flex-start; }
 .seq-seclane {
   display: block; width: 100%; text-align: center; font: 800 10px/1.6 ui-monospace, Menlo, monospace; letter-spacing: 0.1em;
-  color: var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 10%, transparent);
+  color: var(--mx-accent-text); background: color-mix(in srgb, var(--mx-accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--mx-accent) 35%, transparent); border-radius: 3px; cursor: pointer; padding: 0;
 }
-.seq-seclane:hover { color: var(--mx-accent-2); border-color: var(--mx-accent-2); text-decoration: line-through; }
-.seq-secempty { font-size: 8px; color: var(--mx-text-dim, var(--mx-text)); text-align: center; padding: 4px 0; border: 1px dashed var(--mx-module-border); border-radius: 3px; }
+.seq-seclane:hover { color: var(--mx-accent2-text); border-color: var(--mx-accent-2); text-decoration: line-through; }
+.seq-secempty { font-size: 10px; color: var(--mx-text-dim, var(--mx-text)); text-align: center; padding: 4px 0; border: 1px dashed var(--mx-module-border); border-radius: 3px; }
 
 .seq-secfoot { display: flex; align-items: center; justify-content: center; gap: 1px; font-family: ui-monospace, Menlo, monospace; }
-.seq-secfoot em { font-style: normal; font-size: 9px; min-width: 22px; text-align: center; color: var(--mx-text); }
-.seq-secfoot button { font-size: 8px; padding: 0 3px; line-height: 13px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
+.seq-secfoot em { font-style: normal; font-size: 10px; min-width: 22px; text-align: center; color: var(--mx-text); }
+.seq-secfoot button { font-size: 10px; padding: 0 3px; line-height: 13px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--mx-text-dim, var(--mx-text)); cursor: pointer; }
 .seq-secfoot button:hover { border-color: var(--mx-module-border); color: var(--mx-text); }
 
 .seq-section-add {
-  flex: 0 0 62px; font-size: 9px; font-weight: 700; color: var(--mx-text-dim, var(--mx-text));
+  flex: 0 0 62px; font-size: 10px; font-weight: 700; color: var(--mx-text-dim, var(--mx-text));
   border: 1px dashed var(--mx-module-border); border-radius: 5px; background: transparent; cursor: pointer;
 }
-.seq-section-add:hover, .seq-section-add.seq-chaindrop { color: var(--mx-accent); border-color: var(--mx-accent); }
-.seq-chainadd { display: inline-flex; gap: 2px; }
-.seq-chainhint { font-size: 9px; align-self: center; }
+.seq-section-add:hover, .seq-section-add.seq-chaindrop { color: var(--mx-accent-text); border-color: var(--mx-accent); }
+.seq-chainhint { font-size: 10px; align-self: center; }
 
 /* row-label audition (click sends the note) */
 .seq-rowlabel.seq-audition { cursor: pointer; user-select: none; }
 .seq-rowlabel.seq-audition:hover { color: var(--mx-text); background: color-mix(in srgb, var(--mx-accent) 18%, var(--mx-panel)); }
-.seq-rowlabel.seq-audition:active { color: var(--mx-accent); }
+.seq-rowlabel.seq-audition:active { color: var(--mx-accent-text); }

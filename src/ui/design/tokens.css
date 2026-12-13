@@ -27,12 +27,17 @@
   --mx-panel: #f2f0e9;
   --mx-panel-2: #e8e5dc;
   --mx-text: #24221d;
-  --mx-dim: #6e695c;
+  --mx-dim: #656155;
 
   --mx-accent: #d92b45;
   --mx-accent-2: #e88f2f;
   --mx-danger: #a01220;
-  --mx-ok: #1d7a4d;
+  --mx-ok: #1a6e45;
+  /* text-safe accent variants: the raw accents sit below the 4.5 contrast floor
+     on light panels, so text usage derives a darkened ink (color-mix keeps
+     user accent overrides propagating) */
+  --mx-accent-text: color-mix(in srgb, var(--mx-accent), #000000 15%);
+  --mx-accent2-text: color-mix(in srgb, var(--mx-accent-2), #000000 50%);
   --mx-on-accent: #ffffff;
 
   --mx-lcd-bg: #5d0f10;
@@ -67,12 +72,14 @@
   --mx-panel: #1e1e22;
   --mx-panel-2: #26262b;
   --mx-text: #e9e6de;
-  --mx-dim: #8f8b80;
+  --mx-dim: #969288;
 
   --mx-accent: #ee3a50;
   --mx-accent-2: #f0a13e;
   --mx-danger: #ff5f5f;
   --mx-ok: #3cb372;
+  --mx-accent-text: color-mix(in srgb, var(--mx-accent), #ffffff 18%);
+  --mx-accent2-text: var(--mx-accent-2);
   --mx-on-accent: #ffffff;
 
   --mx-lcd-bg: #5d0f10;
@@ -113,6 +120,8 @@
   --mx-accent-2: #4cc3ff;
   --mx-danger: #ff5f6b;
   --mx-ok: #46c98a;
+  --mx-accent-text: var(--mx-accent);
+  --mx-accent2-text: var(--mx-accent-2);
   --mx-on-accent: #16130c;
 
   --mx-lcd-bg: #0a141c;
@@ -160,13 +169,6 @@
   color: var(--mx-text);
 }
 
-/* Themed container base — put on the app shell or any themed island. */
-.mx-app {
-  background: var(--mx-bg);
-  color: var(--mx-text);
-  font: var(--mx-font);
-}
-
 /* Generic panel surface. */
 .mx-panel {
   background: var(--mx-panel);
@@ -184,22 +186,6 @@
   border-radius: var(--mx-radius-sm);
   padding: 4px;
 }
-.mx-lcd-screen {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 28%),
-    var(--mx-lcd-bg);
-  color: var(--mx-lcd-ink);
-  font-family: var(--mx-lcd-font);
-  font-size: 13px;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  border-radius: calc(var(--mx-radius-sm) - 2px);
-  padding: 6px 10px;
-  text-shadow: 0 0 6px color-mix(in srgb, var(--mx-lcd-ink) 55%, transparent);
-}
-.mx-lcd-screen .mx-lcd-hl { color: var(--mx-lcd-hl); }
-.mx-lcd-screen .mx-lcd-dim { color: var(--mx-lcd-dim); text-shadow: none; }
 
 /* Small text helpers. */
 .mx-dim { color: var(--mx-dim); }
-.mx-accent-text { color: var(--mx-accent); }

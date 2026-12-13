@@ -25,6 +25,8 @@ export function parseDeviceInquiry(msg: Uint8Array): DeviceIdentity | null {
   if (msg[1] !== 0x7e || msg[3] !== 0x06 || msg[4] !== 0x02) return null;
   if (msg[5] !== 0x42 || msg[6] !== 0x7a) return null; // Korg, X50 family
   const member = msg[8]!;
+  // only the two documented family members are valid; other replies are not this synth line
+  if (member !== 0x09 && member !== 0x01) return null;
   const model: DeviceModel = member === 0x09 ? 'microX' : 'X50';
   return {
     model,

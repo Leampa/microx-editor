@@ -203,8 +203,6 @@
 .arp-livedot.hot { background: #31c76a; box-shadow: 0 0 9px rgba(49,199,106,.85); }
 .arp-livewarn { color: var(--arp-hit-key, #ff7a1a); font-weight: 700; }
 .arp-livekind { margin-left: auto; opacity: .78; }
-.arp-cell.arp-livestep { background: rgba(49, 199, 106, .055); }
-.arp-tick.arp-livestep { color: #31c76a; text-shadow: 0 0 7px rgba(49,199,106,.7); }
 .arp-cell.arp-live { box-shadow: inset 0 0 0 1px rgba(49, 199, 106, .88), 0 0 9px rgba(49, 199, 106, .28); }
 .arp-cell.arp-live .arp-hit { background: #31c76a; opacity: 1; box-shadow: 0 0 9px rgba(49,199,106,.75); }
 

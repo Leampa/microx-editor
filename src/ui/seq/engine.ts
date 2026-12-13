@@ -30,6 +30,8 @@ export interface SeqEngineOptions {
   lookaheadMs?: number;
   /** test hooks: disable the internal interval and drive `tick()` manually */
   autoClock?: boolean;
+  /** create the clock only when resumeClock() is called (React effect ownership) */
+  deferClock?: boolean;
 }
 
 const clampTempo = (t: number) => Math.min(Math.max(t, SEQ_LIMITS.minTempo), SEQ_LIMITS.maxTempo);
@@ -59,6 +61,9 @@ export class SeqEngine {
   /** currently sounding notes, for stop() cleanup */
   private active = new Set<string>(); // 'note:ch' — lanes may use different channels
   private timer: ReturnType<typeof setInterval> | null = null;
+  private worker: Worker | null = null;
+  private latestOnTime = -Infinity;
+  private clockEnabled: boolean;
   private stepListeners = new Set<(step: number, absoluteStep: number, time: number) => void>();
 
   constructor(host: SeqHost, opts: SeqEngineOptions = {}) {
@@ -66,14 +71,40 @@ export class SeqEngine {
     this.channel = opts.channel ?? 0;
     this.tickMs = opts.tickMs ?? 25;
     this.lookaheadMs = opts.lookaheadMs ?? 100;
-    if (opts.autoClock !== false) {
-      this.timer = setInterval(() => this.tick(), this.tickMs);
+    this.clockEnabled = opts.autoClock !== false;
+    if (this.clockEnabled && !opts.deferClock) this.startClock();
+  }
+
+  /** restart the scheduler clock after an idempotent strict-mode effect cleanup */
+  resumeClock(): void {
+    if (this.clockEnabled && !this.timer && !this.worker) this.startClock();
+  }
+
+  /* Web MIDI output timestamps are already queued in the future, so the scheduler
+   * must survive background-tab timer throttling. Chrome still runs one-shot
+   * worker timers at a much finer grain; use a tiny inline worker where available. */
+  private startClock(): void {
+    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const src = `setInterval(()=>postMessage(0),${this.tickMs});`;
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        const worker = new Worker(url);
+        URL.revokeObjectURL(url);
+        worker.onmessage = () => this.tick();
+        this.worker = worker;
+        return;
+      } catch {
+        /* fall through to the main-thread timer */
+      }
     }
+    this.timer = setInterval(() => this.tick(), this.tickMs);
   }
 
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.worker?.terminate();
+    this.worker = null;
     this.panic();
   }
 
@@ -152,9 +183,13 @@ export class SeqEngine {
   /** silence every sounding note immediately and clear pending offs */
   private panic(): void {
     const now = this.host.now();
+    // outputs queue timestamped messages and Chrome cannot clear that queue: send
+    // one immediate off plus another just after the newest scheduled note-on.
+    const afterQueued = Math.max(now, this.latestOnTime) + 1;
     for (const key of this.active) {
       const [note, ch] = key.split(':').map(Number);
       this.host.send(Uint8Array.from([0x80 | ch!, note, 0]), now);
+      this.host.send(Uint8Array.from([0x80 | ch!, note, 0]), afterQueued);
     }
     this.active.clear();
     this.offs = [];
@@ -166,7 +201,7 @@ export class SeqEngine {
     return () => this.stepListeners.delete(fn);
   }
 
-  private emitOn(absStep: number, time: number): void {
+  private emitOn(absStep: number, time: number, skipNotes = false): void {
     const step = ((absStep % this.pattern.length) + this.pattern.length) % this.pattern.length;
     const t = time + this.swingMs(absStep);
     // listeners run BEFORE this step's notes are read: a song-mode chain swaps the
@@ -178,15 +213,28 @@ export class SeqEngine {
         /* a UI listener must never break playback */
       }
     }
+    if (skipNotes) return;
+    // an off landing exactly on this step must leave the queue before the new on:
+    // hosts honoring timestamps would otherwise order on-before-off at the same ms
+    this.emitOffs(t);
     const notes = this.pattern.events[step];
     if (!notes?.length) return;
     for (const n of notes) {
-      // a still-pending off for this pitch belongs to an earlier, overlapping gate —
-      // drop it or it would cut the new note short (consecutive same-pitch gates tie)
-      this.offs = this.offs.filter((o) => !(o.note === n.note && o.time > t));
       // lane channels: a note may carry its own channel (COMBI timbres), else the engine's
       const ch = n.ch != null ? n.ch & 0x0f : this.channel;
+      // a still-pending off for this pitch+channel belongs to an earlier, overlapping
+      // gate (long gates, or swing pushing an odd step into the next one). Dropping it
+      // leaves the note-on unpaired — the synth stacks voices and the note hangs — and
+      // keeping it would cut the new attack short. A step sequencer must retrigger:
+      // release the previous instance 1 ms before the new attack instead.
+      const overlapping = this.offs.filter((o) => o.note === n.note && o.ch === ch);
+      if (overlapping.length) {
+        const early = t - 1;
+        for (const o of overlapping) this.host.send(Uint8Array.from([0x80 | ch, o.note, 0]), early);
+        this.offs = this.offs.filter((o) => !(o.note === n.note && o.ch === ch));
+      }
       this.host.send(Uint8Array.from([0x90 | ch, n.note, n.velocity]), t);
+      this.latestOnTime = Math.max(this.latestOnTime, t);
       this.active.add(`${n.note}:${ch}`);
       const offTime = t + n.gate * this.stepMs;
       // insert sorted by time
@@ -210,15 +258,15 @@ export class SeqEngine {
   /** one scheduler pass — public for tests (autoClock: false) */
   tick(): void {
     if (!this.playing) return;
-    const windowEnd = this.host.now() + this.lookaheadMs;
+    const now = this.host.now();
+    const windowEnd = now + this.lookaheadMs;
     while (this.nextStepTime <= windowEnd) {
-      this.emitOn(this.nextStep, this.nextStepTime);
+      // after a throttled background tick, do not fire a burst of stale notes;
+      // the listeners still run so musical structure (chain boundaries) advances
+      const target = this.nextStepTime + this.swingMs(this.nextStep);
+      this.emitOn(this.nextStep, this.nextStepTime, target < now - 50);
       this.nextStep += 1;
       this.nextStepTime += this.stepMs;
-      // guard against pathological tempo/clock states producing a busy loop
-      if (this.nextStepTime < windowEnd - 60000) {
-        this.nextStepTime = windowEnd;
-      }
     }
     this.emitOffs(windowEnd);
     // keep the continuous anchor roughly in sync with emitted boundaries

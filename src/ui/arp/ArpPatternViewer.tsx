@@ -20,7 +20,7 @@ import {
   noteName, patchWithArp, resolveArpStep, stepToneActive, velocityLabel,
   type ArpPattern, type ArpParamUpdate, type ArpStep,
 } from '../../core/arp';
-import { InfoButton } from '../system/controls';
+import { InfoButton } from '../design/InfoButton';
 import './arp.css';
 
 export interface ArpNoteOnEvent { note: number; velocity: number; channel: number; at: number }

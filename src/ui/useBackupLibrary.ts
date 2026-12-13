@@ -11,8 +11,9 @@ export type BackupSource = 'none' | 'local-capture' | 'file' | 'demo';
 export function useBackupLibrary() {
   const [library, setLibrary] = useState<Library | null>(null);
   const [source, setSource] = useState<BackupSource>('none');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(import.meta.env.DEV);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   /** set once the user picks a file or demo mode injects a library — a late-resolving
       dev auto-capture fetch must never overwrite a deliberate user choice */
   const userProvidedRef = useRef(false);
@@ -23,6 +24,7 @@ export function useBackupLibrary() {
     setLibrary(lib);
     setSource(src);
     setError('');
+    setWarning(lib.skipped > 0 ? `Loaded ${lib.patches.length} patches; ${lib.skipped} damaged message${lib.skipped === 1 ? ' was' : 's were'} skipped` : '');
     return lib;
   }, []);
 
@@ -44,6 +46,7 @@ export function useBackupLibrary() {
     setLibrary(lib);
     setSource(src);
     setError('');
+    setWarning('');
     setLoading(false);
   }, []);
 
@@ -52,10 +55,12 @@ export function useBackupLibrary() {
     setLibrary(null);
     setSource('none');
     setError('');
+    setWarning('');
     setLoading(false);
   }, []);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     let cancel = false;
     (async () => {
       try {
@@ -72,5 +77,5 @@ export function useBackupLibrary() {
     return () => { cancel = true; };
   }, [parse]);
 
-  return { library, source, loading, error, loadFile, injectLibrary, clearLibrary, setLibraryError: setError };
+  return { library, source, loading, error, warning, loadFile, injectLibrary, clearLibrary, setLibraryError: setError };
 }

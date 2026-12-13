@@ -8,6 +8,8 @@ interface Props {
   library: Library | null;
   loading?: boolean;
   error?: string;
+  warning?: string;
+  demoMode?: boolean;
   onLoadFile: (file: File) => void;
   onOpenInEditor: (p: Patch) => void;
   onOpenArp?: (p: Patch) => void;
@@ -16,6 +18,15 @@ interface Props {
 }
 
 const KIND_ORDER = ['program', 'combination', 'multi', 'drumkit', 'arpPattern', 'extControl', 'global'];
+const KIND_LABELS: Record<string, string> = {
+  program: 'Programs',
+  combination: 'Combinations',
+  multi: 'Multis',
+  drumkit: 'Drum kits',
+  arpPattern: 'Arp patterns',
+  extControl: 'Ext. control',
+  global: 'Global',
+};
 
 interface CategoryInfo { full: string; short: string }
 
@@ -85,11 +96,12 @@ function backupCategoryNames(library: Library | null, kind: 'program' | 'combina
   return names.some((n) => n.length > 0) ? names : null;
 }
 
-export default function Librarian({ library, loading, error, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
+export default function Librarian({ library, loading, error, warning, demoMode = false, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [bankFilter, setBankFilter] = useState('all');
   const [favorites, setFavorites] = useState<FavoriteEntry[]>(() => readFavorites());
   const favKeys = useMemo(() => new Set(favorites.map((f) => f.key)), [favorites]);
   const favKeyOf = (p: Patch) => `${p.kind}:${slotLabelOf(p)}`;
@@ -102,6 +114,12 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
     return defaults.map((cat, i) => ({ ...cat, full: backupNames?.[i] || cat.full }));
   }, [library, kind]);
 
+  const banks = useMemo(() => {
+    if (!library || (kind !== 'program' && kind !== 'combination')) return [];
+    const count = library.counts[kind] ?? 0;
+    return Array.from({ length: Math.ceil(count / 128) }, (_, i) => String.fromCharCode(65 + i));
+  }, [library, kind]);
+
   const shown = useMemo(() => {
     if (!library) return [];
     const q = query.trim().toLowerCase();
@@ -111,12 +129,13 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
       } else if (p.kind !== kind) return false;
       const ci = categoryIndex(p);
       if (categoryFilter !== 'all' && ci !== Number(categoryFilter)) return false;
+      if (bankFilter !== 'all' && Math.floor((p.index ?? 0) / 128) !== Number(bankFilter)) return false;
       if (!q) return true;
       const cat = ci == null ? undefined : categories[ci];
       const haystack = `${patchName(p)} ${cat?.full ?? ''} ${cat?.short ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [library, kind, query, categoryFilter, categories, favKeys]);
+  }, [library, kind, query, categoryFilter, bankFilter, categories, favKeys]);
 
   if (!library) {
     return (
@@ -136,7 +155,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
             <input
               ref={fileRef}
               type="file"
-              accept=".syx,.mid,.sysex"
+              accept=".syx,.sysex"
               className="mx-sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -147,6 +166,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
           </>
         )}
         {error && <p className="err">{error}</p>}
+        {warning && <p className="dim">{warning}</p>}
       </div>
     );
   }
@@ -155,18 +175,21 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
     <div className="librarian">
       <nav className="minitabs">
         {KIND_ORDER.filter((k) => library.counts[k]).map((k) => (
-          <button type="button" key={k} className={k === kind ? 'active' : ''} onClick={() => { setKind(k); setCategoryFilter('all'); }}>
-            {k} <span className="dim">{library.counts[k]}</span>
+          <button type="button" key={k} className={k === kind ? 'active' : ''} onClick={() => { setKind(k); setCategoryFilter('all'); setBankFilter('all'); }}>
+            {KIND_LABELS[k] ?? k} <span className="dim">{library.counts[k]}</span>
           </button>
         ))}
-        <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
-          favorites <span className="dim">{favorites.length}</span>
-        </button>
+        {!demoMode && (
+          <button type="button" className={kind === 'favorites' ? 'active lib-favtab' : 'lib-favtab'} onClick={() => { setKind('favorites'); setCategoryFilter('all'); setBankFilter('all'); }} title="your marked patches — stored in this browser; export a profile from Settings → Backup so a cache clear never loses them">
+            favorites <span className="dim">{favorites.length}</span>
+          </button>
+        )}
       </nav>
       <div className="lib-toolbar">
         <input placeholder="search name or category…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="dim fileload">load .syx<input type="file" accept=".syx,.mid,.sysex" onChange={(e) => e.target.files?.[0] && onLoadFile(e.target.files[0])} /></label>
+        <label className="dim fileload">load .syx<input type="file" accept=".syx,.sysex" onChange={(e) => { const f = e.target.files?.[0]; if (f) onLoadFile(f); e.target.value = ''; }} /></label>
       </div>
+      {warning && <p className="dim">{warning}</p>}
       {(kind === 'program' || kind === 'combination') && (
         <div className="lib-categorybar">
           <label>
@@ -176,7 +199,16 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
               {categories.map((cat, i) => <option key={i} value={String(i)}>{i}: {cat.full}</option>)}
             </select>
           </label>
-          {categoryFilter !== 'all' && <span className="dim lib-catcount">{shown.length} match{shown.length === 1 ? '' : 'es'}</span>}
+          {banks.length > 1 && (
+            <label>
+              bank
+              <select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
+                <option value="all">All banks</option>
+                {banks.map((b, i) => <option key={b} value={String(i)}>{b}</option>)}
+              </select>
+            </label>
+          )}
+          {(categoryFilter !== 'all' || bankFilter !== 'all') && <span className="dim lib-catcount">{shown.length} match{shown.length === 1 ? '' : 'es'}</span>}
         </div>
       )}
       <div className="patchlist">
@@ -184,14 +216,16 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
           const ci = categoryIndex(p);
           const cat = ci == null ? undefined : categories[ci];
           return (
-            <div className="patchrow" key={`${p.kind}-${p.index}-${i}`}>
-              <button
-                type="button"
-                className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
-                aria-pressed={favKeys.has(favKeyOf(p))}
-                title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
-                onClick={() => onToggleFav(p)}
-              />
+            <div className={`patchrow${demoMode ? ' nofav' : ''}`} key={`${p.kind}-${p.index}-${i}`}>
+              {!demoMode && (
+                <button
+                  type="button"
+                  className={`lib-fav${favKeys.has(favKeyOf(p)) ? ' on' : ''}`}
+                  aria-pressed={favKeys.has(favKeyOf(p))}
+                  title={favKeys.has(favKeyOf(p)) ? 'remove from favorites' : 'mark as favorite — the filled circle means it is also listed in the favorites tab'}
+                  onClick={() => onToggleFav(p)}
+                />
+              )}
               <span className="name">{patchName(p)}</span>
               <span className={`cat${cat ? '' : ' empty'}`} title={cat ? `${ci}: ${cat.full}` : undefined}>{cat?.short ?? ''}</span>
               {p.kind === 'arpPattern' && onOpenArp
@@ -203,7 +237,7 @@ export default function Librarian({ library, loading, error, onLoadFile, onOpenI
             </div>
           );
         })}
-        {shown.length > 400 && <p className="dim">…and {shown.length - 400} more — refine the search</p>}
+        {shown.length > 400 && <p className="dim">Showing first 400 of {shown.length} — pick a bank, category or search to narrow</p>}
         {kind === 'favorites' && (
           <p className="dim lib-favnote">favorites live in this browser's storage — clearing site data erases them. Export a profile file from Settings → Backup/SysEx to keep or share them.</p>
         )}
