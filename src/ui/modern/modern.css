@@ -29,7 +29,7 @@
 }
 .joy-pad.dragging { cursor: grabbing; border-color: var(--mx-accent); }
 .joy-pad.offline { opacity: .78; }
-.joy-pad:focus-visible { box-shadow: 0 0 0 2px var(--mx-panel), 0 0 0 4px var(--mx-focus-ring), inset 0 8px 18px rgb(0 0 0 / .28); }
+.joy-pad:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--mx-panel), 0 0 0 4px var(--mx-focus-ring), inset 0 8px 18px rgb(0 0 0 / .28); }
 .joy-cross { position: absolute; pointer-events: none; background: var(--mx-lcd-dim); opacity: .58; }
 .joy-cross-x { left: 0; right: 0; top: 50%; height: 1px; }
 .joy-cross-y { top: 0; bottom: 0; left: 50%; width: 1px; }
