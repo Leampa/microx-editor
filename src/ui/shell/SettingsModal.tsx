@@ -386,6 +386,8 @@ function BackupSection({ backup }: { backup: SettingsBackupProps }): ReactNode {
           type="file"
           accept=".syx"
           className="mx-sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) backup.onLoadFile(f);

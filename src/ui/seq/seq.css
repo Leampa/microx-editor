@@ -180,6 +180,7 @@
   border: 1px solid var(--mx-module-border); border-radius: 3px; padding: 2px 5px; max-width: 120px;
 }
 .seq-importlbl { cursor: pointer; display: inline-flex; flex-direction: row; align-items: center; }
+.seq-importlbl:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
 
 /* lanes */
 .seq-lanebar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

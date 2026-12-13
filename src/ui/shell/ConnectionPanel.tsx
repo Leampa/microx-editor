@@ -109,6 +109,8 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
           type="file"
           accept=".syx,.sysex"
           className="mx-sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) onLoadLibrary(f);

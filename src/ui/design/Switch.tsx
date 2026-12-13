@@ -13,15 +13,19 @@ export interface SwitchProps {
   size?: 'sm' | 'md';
   id?: string;
   title?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
 }
 
-export function Switch({ checked, onChange, label, disabled = false, size = 'md', id, title }: SwitchProps): ReactNode {
+export function Switch({ checked, onChange, label, disabled = false, size = 'md', id, title, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }: SwitchProps): ReactNode {
   return (
     <button
       type="button"
       id={id}
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       disabled={disabled}
       title={title}
       className={`mx-switch mx-switch-${size}${checked ? ' mx-on' : ''}${label !== undefined ? ' mx-switch-labeled' : ''}`}

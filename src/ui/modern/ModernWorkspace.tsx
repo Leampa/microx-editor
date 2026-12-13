@@ -427,6 +427,8 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
               type="file"
               accept=".syx,.sysex"
               className="mx-sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) void importEditorSyx(f);

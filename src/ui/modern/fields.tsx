@@ -58,7 +58,7 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
     : undefined;
 
   if (isOnOff(ui)) {
-    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? ui.options![1]![0] : ui.options![0]![0])} /></span>;
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? ui.options![1]![0] : ui.options![0]![0])} aria-label={label} /></span>;
   }
   if (ui.type === 'enum' && ui.options) {
     return (
@@ -236,7 +236,7 @@ export function FxParamControl({ editor, slot, param }: { editor: PatchEditor; s
   const label = param.name.replace(/\s*\[[^\]]+\]\s*/g, '');
 
   if (isFxSwitch(param)) {
-    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? 1 : 0)} /></span>;
+    return <span className="mfield switchfield" title={title}><span className="mflabel">{label}</span><Switch checked={value !== 0} onChange={(v) => set(v ? 1 : 0)} aria-label={label} /></span>;
   }
 
   if (isFxSource(param)) {
