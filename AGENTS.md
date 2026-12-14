@@ -23,7 +23,8 @@ npx tsx tools/test-seq.ts  # sequencer pure-logic tests
 
 `tools/mac/sxprobe "microX SOUND" "microX KEYBOARD" <timeout_s> <hex>` — send
 SysEx + capture replies. `tools/mac/midimsg send|listen` — channel messages.
-MIDI implementation doc: `docs/vendor/x50-midiimp/X50_microX_MIDIimp/X50_microX_MIDIimp.TXT`.
+MIDI implementation doc: `docs/vendor/x50-midiimp/X50_microX_MIDIimp/X50_microX_MIDIimp.TXT`
+(not committed — copyrighted Korg documentation; keep a local copy, see `docs/vendor/x50-midiimp/README.md`).
 Working log + session handoffs: `REFACTOR_UI_UX_LOG.md`.
 
 ## Persistence warning

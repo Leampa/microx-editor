@@ -63,3 +63,9 @@ Validated against a real microX (fw 1.0.0, USB MIDI):
 - RAM edit-buffer writes through parameter-change SysEx
 - Hardware quirks documented in `REFACTOR_UI_UX_LOG.md`, including mode-dependent
   behavior the original documentation does not clearly explain
+
+---
+
+PATCH:7A is an unofficial, independent project. Korg, microX, X50 and Triton are
+trademarks of Korg Inc., used here only to identify the hardware this tool works
+with — no affiliation or endorsement implied.
