@@ -24,9 +24,13 @@ const DEFAULTS: Prefs = {
 const STORAGE_KEY = 'minix-sync:prefs';
 const STORAGE_VERSION = 1;
 
-/** Stable key for a spec field, as stored in `prefs.pinnedParam`. */
+/** Stable key for a spec field, as stored in `prefs.pinnedParam`.
+ *  Uses the spec id (`table:byte[.bit]`) — byte:repeat is NOT unique because
+ *  bit-packed parameters share one byte (e.g. OCTAVE/RESOLUTION on byte 99),
+ *  which both keyed pinned-param selects with duplicate React keys and
+ *  resolved pinned bit-fields to the wrong parameter. */
 export function fieldKey(f: ParamField): string {
-  return `${f.byte}:${f.repeat ?? 0}`;
+  return f.id;
 }
 
 function load(): Prefs {
@@ -38,7 +42,7 @@ function load(): Prefs {
     const p = parsed as Record<string, unknown>;
     return {
       density: p.density === 'compact' ? 'compact' : 'comfortable',
-      pinnedParam: typeof p.pinnedParam === 'string' && /^\d+:\d+$/.test(p.pinnedParam) ? p.pinnedParam : null,
+      pinnedParam: typeof p.pinnedParam === 'string' && /^\d+:\d+(\.\d+)?$/.test(p.pinnedParam) ? p.pinnedParam : null,
       confirmDiscard: typeof p.confirmDiscard === 'boolean' ? p.confirmDiscard : true,
       autoConnect: typeof p.autoConnect === 'boolean' ? p.autoConnect : true,
     };
