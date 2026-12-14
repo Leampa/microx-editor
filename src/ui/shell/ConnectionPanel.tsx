@@ -5,6 +5,7 @@
  */
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { MidiLink } from '../../midi/link';
 
 export type ConnectStepId = 'access' | 'ports' | 'identify' | 'mode' | 'dump' | 'ready';
 export type ConnectStepState = 'pending' | 'active' | 'done' | 'warn' | 'error' | 'skipped';
@@ -139,7 +140,13 @@ export function ConnectionPanel({ steps, running, error, ready, live = false, on
           <div className="conn-actioncard">
             {!midiSupported && (
               <p className="conn-nomidi" role="note">
-                {typeof window !== 'undefined' && !window.isSecureContext ? (
+                {MidiLink.isIOSWebKit() ? (
+                  <>
+                    Web MIDI does not exist on iPhone or iPad — Apple never implemented it in WebKit, and since every browser on iOS is WebKit underneath, no browser choice or setting can enable it here.
+                    Everything offline still works: explore the demo, browse .syx backups, edit patches and export them to load later.
+                    For live MIDI use Chrome, Edge or Firefox on desktop, or Chrome on Android with the synth connected through a USB OTG adapter.
+                  </>
+                ) : typeof window !== 'undefined' && !window.isSecureContext ? (
                   <>
                     This page is served over plain HTTP — browsers only expose Web MIDI in secure contexts (HTTPS or localhost), so no synth can be detected here.
                     Open the HTTPS deployment of this app instead; on Android, Chrome works once the page is secure and the synth is connected through a USB OTG adapter.

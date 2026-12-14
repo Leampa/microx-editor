@@ -30,6 +30,18 @@ export class MidiLink {
     return typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
   }
 
+  /**
+   * true on iPhone/iPad — where Web MIDI can never exist: WebKit does not
+   * implement it (and has said it will not), and every iOS browser is WebKit
+   * underneath per Apple's store rules, so no browser switch helps. iPadOS
+   * 13+ reports as Macintosh and is only distinguishable by touch points.
+   */
+  static isIOSWebKit(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent)) return true;
+    return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  }
+
   async enable(): Promise<void> {
     this.access = await navigator.requestMIDIAccess({ sysex: true });
     this.access.onstatechange = (e) => this.handleStateChange(e);
