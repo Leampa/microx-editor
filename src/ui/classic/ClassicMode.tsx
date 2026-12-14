@@ -17,6 +17,7 @@ import { PatchEditor } from '../../core/editor';
 import type { ParamField } from '../../core/spec';
 import { EFFECTS, FX_SLOTS, effectName, getEffect, paramMax, paramMin, readEffectParam, type EffectParam } from '../../core/effects';
 import { patchName } from '../../core/model';
+import { modSourceLabel } from '../modSources';
 import LcdScreen, { LcdChevron, LcdPatchBand, LcdSeparator, type LcdTabItem } from './LcdScreen';
 import {
   PROG_PAGES, groupsForTab, pageByIndex, programFields, tabById,
@@ -276,7 +277,7 @@ function ClassicFieldControl({ editor, editable, cursor, onSelect }: FieldContro
           onFocus={onSelect}
           aria-label={name}
         >
-          {ui.options.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+          {ui.options.map(([val, label]) => <option key={val} value={val}>{modSourceLabel(label)}</option>)}
         </select>
       </span>
     );
@@ -691,7 +692,7 @@ export default function ClassicMode({ editor, patchLabel, onRefresh, density: in
                   aria-label="value"
                 >
                   {current.field.ui.options.map(([val, label]) => (
-                    <option key={val} value={val}>{label}</option>
+                    <option key={val} value={val}>{modSourceLabel(label)}</option>
                   ))}
                 </select>
               ) : range ? (

@@ -5,6 +5,7 @@ import { DMOD_SOURCES, EFFECTS, FX_SLOTS, getEffect, paramMax, paramMin, readEff
 import { Knob } from '../design/Knob';
 import { Switch } from '../design/Switch';
 import { InfoButton } from '../design/InfoButton';
+import { modSourceLabel } from '../modSources';
 
 export function useEditorVersion(editor: PatchEditor) {
   const [version, bump] = useReducer((x) => x + 1, 0);
@@ -65,7 +66,7 @@ export function SmartField({ editor, field, compact = false }: { editor: PatchEd
   if (ui.type === 'enum' && ui.options) {
     return (
       <label className="mfield" title={title}><span className="mflabel">{label}</span>
-        <select value={value} onChange={(e) => set(Number(e.target.value))}>{ui.options.map(([v, s]) => <option key={v} value={v}>{s}</option>)}</select>
+        <select value={value} onChange={(e) => set(Number(e.target.value))}>{ui.options.map(([v, s]) => <option key={v} value={v}>{modSourceLabel(s)}</option>)}</select>
       </label>
     );
   }
