@@ -13,6 +13,7 @@ import { PROJECT_LINKS } from './projectLinks';
 import { useModuleLayout, setModuleHidden, setModuleSpan, resetModuleLayout, moveModule, moveModuleRelative } from '../design/ModuleGrid';
 import { MODERN_LAYOUT_KEY, MODERN_MODULES } from '../modern/ModernWorkspace';
 import { SPEC, isParam } from '../../core/spec';
+import { MidiLink } from '../../midi/link';
 import type { MidiPortInfo } from '../../midi/link';
 import type { BackupStepProgress, BackupResult } from '../../midi/session';
 import { exportWorkspace, importWorkspaceText } from './profile';
@@ -293,7 +294,11 @@ function DeviceSection({ device }: { device: SettingsDeviceProps }): ReactNode {
         <div className="set-field"><span className="set-label">Device mode</span><span className="set-static">{device.deviceMode}</span></div>
       )}
       {!device.midiSupported && (
-        <p className="set-note">Web MIDI is unavailable here — either this browser lacks it (use Chrome or Edge, desktop or Android+OTG) or the page is served over plain HTTP instead of HTTPS/localhost. Offline editing remains available.</p>
+        <p className="set-note">
+          {MidiLink.isIOSWebKit()
+            ? 'Web MIDI does not exist on iPhone/iPad — Apple never implemented it in WebKit and every iOS browser is WebKit underneath, so no browser on this device can connect a synth. Offline editing remains available; for live MIDI use Chrome, Edge or Firefox on desktop, or Chrome on Android + USB OTG.'
+            : 'Web MIDI is unavailable here — either this browser lacks it (use Chrome or Edge, desktop or Android+OTG) or the page is served over plain HTTP instead of HTTPS/localhost. Offline editing remains available.'}
+        </p>
       )}
       {device.midiSupported && (
         <>
@@ -497,13 +502,13 @@ function ProjectSection(): ReactNode {
 }
 
 export function SettingsModal({ open, initialSection, onClose, device, backup }: SettingsModalProps): ReactNode {
-  const [section, setSection] = useState<SettingsSection>(initialSection ?? 'appearance');
+  const [section, setSection] = useState<SettingsSection>(initialSection ?? 'project');
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setSection(initialSection ?? 'appearance');
+    setSection(initialSection ?? 'project');
     restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // focus the first focusable element in the dialog
     const t = window.setTimeout(() => {
