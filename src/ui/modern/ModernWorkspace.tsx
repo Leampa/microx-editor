@@ -40,6 +40,8 @@ export const MODERN_MODULES: { id: string; title: string; wide?: boolean; narrow
   { id: 'program', title: 'Program', wide: true },
   { id: 'combi', title: 'Combination', wide: true },
   { id: 'library', title: 'Librarian', wide: true },
+  { id: 'global', title: 'Global' },
+  { id: 'multi', title: 'Multi' },
   { id: 'joystick', title: 'Joystick / XY', narrow: true },
   { id: 'master', title: 'Master volume', narrow: true },
   { id: 'osc1', title: 'Oscillator 1' },
