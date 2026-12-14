@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { req, parseDump, parameterChange, modeChange, Mode } from '/Users/mbpm1/microx-editor/src/core/sysex';
-const TOOL = '/Users/mbpm1/microx-editor/tools/mac/sxprobe';
+import { req, parseDump, parameterChange, modeChange, Mode } from '../../src/core/sysex';
+const TOOL = 'tools/mac/sxprobe';
 const hexMsg = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 const fromHex = (s: string) => Uint8Array.from(s.trim().split(/\s+/).map((h) => parseInt(h, 16)));
 function probe(requests: Uint8Array[], quietSec = 2.0): Uint8Array[] {

@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { arpParameterChange, Fn, Mode, modeChange, parameterChange, parseDump, req } from '../../src/core/sysex';
 import { arpProgramValueFromUserIndex, arpUserIndexFromProgramValue } from '../../src/core/arp';
 
-const TOOL = '/Users/mbpm1/microx-editor/tools/mac/sxprobe';
+const TOOL = 'tools/mac/sxprobe';
 const DEST = 'microX SOUND';
 const SRC = 'microX';
 const ch = 0;

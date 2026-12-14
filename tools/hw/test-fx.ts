@@ -12,10 +12,10 @@
  * Usage: npx tsx tools/hw/test-fx.ts
  */
 import { execFileSync } from 'node:child_process';
-import { req, parseDump, parameterChange, modeChange, Mode, Fn } from '/Users/mbpm1/microx-editor/src/core/sysex';
-import { FX_SLOTS, getEffect, paramMax, paramMin, readEffectParam, writeEffectParam, type EffectParam, type FxSlot } from '/Users/mbpm1/microx-editor/src/core/effects';
+import { req, parseDump, parameterChange, modeChange, Mode, Fn } from '../../src/core/sysex';
+import { FX_SLOTS, getEffect, paramMax, paramMin, readEffectParam, writeEffectParam, type EffectParam, type FxSlot } from '../../src/core/effects';
 
-const TOOL = '/Users/mbpm1/microx-editor/tools/mac/sxprobe';
+const TOOL = 'tools/mac/sxprobe';
 const hexMsg = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 const fromHex = (s: string) => Uint8Array.from(s.trim().split(/\s+/).map((h) => parseInt(h, 16)));
 

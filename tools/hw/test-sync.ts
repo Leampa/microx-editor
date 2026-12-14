@@ -3,13 +3,13 @@
  * Simulates panel-originated func 41 messages and web-originated edits over a mock link.
  * Usage: npx tsx tools/hw/test-sync.ts
  */
-import { PatchEditor } from '/Users/mbpm1/microx-editor/src/core/editor';
-import { newPatch } from '/Users/mbpm1/microx-editor/src/core/model';
-import { SPEC, isParam, type ParamField } from '/Users/mbpm1/microx-editor/src/core/spec';
-import { Mode, parameterChange } from '/Users/mbpm1/microx-editor/src/core/sysex';
-import { FX_SLOTS, getEffect, readEffectParam } from '/Users/mbpm1/microx-editor/src/core/effects';
-import { attachLiveSync, parseParamChange } from '/Users/mbpm1/microx-editor/src/midi/sync';
-import type { MidiLink } from '/Users/mbpm1/microx-editor/src/midi/link';
+import { PatchEditor } from '../../src/core/editor';
+import { newPatch } from '../../src/core/model';
+import { SPEC, isParam, type ParamField } from '../../src/core/spec';
+import { Mode, parameterChange } from '../../src/core/sysex';
+import { FX_SLOTS, getEffect, readEffectParam } from '../../src/core/effects';
+import { attachLiveSync, parseParamChange } from '../../src/midi/sync';
+import type { MidiLink } from '../../src/midi/link';
 
 // minimal MidiLink mock: records sent bytes, lets the test inject inbound messages
 const sent: Uint8Array[] = [];
