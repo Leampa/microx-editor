@@ -8,7 +8,7 @@ import type { Patch } from '../../core/model';
 import { Fn, Mode, parseDump, splitSyx } from '../../core/sysex';
 import { ModuleGrid, type ModuleDef } from '../design/ModuleGrid';
 import { InfoButton } from '../design/InfoButton';
-import Librarian from '../Librarian';
+import Librarian, { type LibraryReadState } from '../Librarian';
 
 const ArpPatternViewer = lazy(() => import('../arp/ArpPatternViewer'));
 
@@ -77,6 +77,7 @@ export interface ModernWorkspaceProps {
   libraryWarning?: string;
   demoMode?: boolean;
   onLoadLibrary: (file: File) => void;
+  libraryRead?: LibraryReadState;
   onOpenInEditor: (p: Patch) => void;
   onSendToSynth: (p: Patch) => void;
   connected: boolean;
@@ -476,7 +477,7 @@ export default function ModernWorkspace(props: ModernWorkspaceProps) {
     },
     {
       id: 'library', title: 'Librarian', subtitle: library ? `${library.patches.length} objects` : 'offline backup', wide: true,
-      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} demoMode={props.demoMode} onLoadFile={props.onLoadLibrary} connected={props.connected} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
+      render: () => <Librarian library={props.library} loading={props.libraryLoading} error={props.libraryError} warning={props.libraryWarning} demoMode={props.demoMode} onLoadFile={props.onLoadLibrary} connected={props.connected} read={props.libraryRead} onOpenInEditor={props.onOpenInEditor} onOpenArp={(p) => setArpIndex(p.index ?? 0)} onSendToSynth={props.onSendToSynth} />,
     },
     {
       id: 'global', title: 'Global', subtitle: props.globalSource ?? 'no data', narrow: false,

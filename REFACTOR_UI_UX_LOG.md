@@ -1023,3 +1023,10 @@ self-signed HTTPS. Real usage path: the HTTPS deploy + USB OTG cable + MIDI perm
   con transporte completo y rows altas para dedo.
 - Limitación conocida preexistente (no de este cambio): drag-paint multicelda en touch no funciona
   por implicit pointer capture — en touch la edición es tap-por-celda. Candidato a fix futuro.
+
+## 2026-12-18 — guided librarian empty state
+
+- Replaced the single-purpose librarian empty prompt with a two-step setup flow: choose a backup source, then browse the populated library. The direct synth path is disabled with explanatory copy until the unit is identified; the `.syx` path remains available offline.
+- “Read from synth” reuses the hardware-validated `runBackup` bulk-request path rather than adding a second capture implementation. While it runs, the wizard shows per-section progress and cancellation inside the librarian; the captured bytes are parsed straight into the library with the identified microX/X50 geometry.
+- `useBackupLibrary` now exposes byte-level loading plus a deliberate-user-load marker so direct captures and file picks share parsing/error handling and cannot be overwritten by the dev auto-capture race. Backup source now distinguishes `synth` from user-selected `file`.
+- Verified production-preview behavior without hardware: empty wizard renders offline, valid backup loads 640 programs/400 visible rows, invalid `.syx` keeps the wizard with a clear parse error, and demo mode still injects its library without showing the wizard. `npm run verify` passes; `git diff --check` clean. Hardware read/cancel path still requires live-unit confirmation but uses the already validated backup engine.

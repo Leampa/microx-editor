@@ -3,6 +3,16 @@ import { useMemo, useRef, useState } from 'react';
 import { slotLabelOf, type Library } from '../core/library';
 import { patchName, type Patch } from '../core/model';
 import { readFavorites, toggleFavorite, type FavoriteEntry } from './shell/profile';
+import type { BackupStepProgress } from '../midi/session';
+
+export interface LibraryReadState {
+  status: 'idle' | 'running' | 'error';
+  busy: boolean;
+  error: string;
+  steps: BackupStepProgress[];
+  onStart?: () => void;
+  onCancel?: () => void;
+}
 
 interface Props {
   library: Library | null;
@@ -15,6 +25,7 @@ interface Props {
   onOpenArp?: (p: Patch) => void;
   onSendToSynth?: (p: Patch) => void;
   connected: boolean;
+  read?: LibraryReadState;
 }
 
 const KIND_ORDER = ['program', 'combination', 'multi', 'drumkit', 'arpPattern', 'extControl', 'global'];
@@ -26,6 +37,14 @@ const KIND_LABELS: Record<string, string> = {
   arpPattern: 'Arp patterns',
   extControl: 'Ext. control',
   global: 'Global',
+};
+
+const READ_STATE_ICON: Record<BackupStepProgress['state'], string> = {
+  waiting: '…',
+  receiving: '…',
+  done: '✓',
+  partial: '⚠',
+  failed: '✗',
 };
 
 interface CategoryInfo { full: string; short: string }
@@ -96,7 +115,22 @@ function backupCategoryNames(library: Library | null, kind: 'program' | 'combina
   return names.some((n) => n.length > 0) ? names : null;
 }
 
-export default function Librarian({ library, loading, error, warning, demoMode = false, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected }: Props) {
+function ReadSteps({ steps }: { steps: BackupStepProgress[] }) {
+  return (
+    <ol className="lib-readsteps">
+      {steps.map((s, i) => (
+        <li key={`${s.step}-${i}`} className={`lib-readstep lib-readstep-${s.state}`}>
+          <span className="lib-readstep-icon" aria-hidden="true">{READ_STATE_ICON[s.state]}</span>
+          <span className="lib-readstep-name">{s.step}</span>
+          {s.state === 'done' && <span className="dim">{s.objects} objects</span>}
+          {(s.state === 'partial' || s.state === 'failed') && <span>{s.error}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function Librarian({ library, loading, error, warning, demoMode = false, onLoadFile, onOpenInEditor, onOpenArp, onSendToSynth, connected, read }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('program');
   const [query, setQuery] = useState('');
@@ -138,20 +172,91 @@ export default function Librarian({ library, loading, error, warning, demoMode =
   }, [library, kind, query, categoryFilter, bankFilter, categories, favKeys]);
 
   if (!library) {
+    const readSteps = (read?.steps ?? []).filter((s): s is BackupStepProgress => !!s);
+    const readRunning = read?.status === 'running';
+    const readFailed = read?.status === 'error';
+    const totalSteps = readSteps[0]?.totalSteps ?? 7;
+    const finishedSteps = readSteps.filter((s) => s.state === 'done' || s.state === 'partial' || s.state === 'failed').length;
+    const activeStep = [...readSteps].reverse().find((s) => s.state === 'waiting' || s.state === 'receiving');
+    const canRead = connected && !!read?.onStart && !read?.busy && !loading;
+    const meterPct = Math.min(100, Math.round((finishedSteps / totalSteps) * 100));
+
     return (
-      <div className="lib-empty">
-        <div className="lib-empty-copy">
-          <strong>{loading ? 'Preparing the offline librarian…' : 'Browse a backup offline'}</strong>
+      <div className="lib-empty lib-wizard">
+        <div className="lib-wizard-head">
+          <span className="lib-wizard-kicker">librarian setup</span>
+          <strong>{loading ? 'Preparing the offline librarian…' : 'No backup loaded yet'}</strong>
           <p className="dim">
-            Load a microX/X50 <code>.syx</code> backup to inspect programs, combinations,
-            multis, drum kits, arpeggio patterns and ext.control setups. Nothing leaves this browser.
+            The librarian needs one full memory snapshot before it can show your sounds.
+            Choose a source once — nothing leaves this browser.
           </p>
         </div>
         {!loading && (
           <>
-            <button type="button" className="lib-emptybtn" onClick={() => fileRef.current?.click()}>
-              Choose .syx backup
-            </button>
+            <ol className="lib-wizard-steps" aria-label="Librarian setup steps">
+              <li className={`lib-wizard-step${readRunning ? ' is-done' : ' is-active'}`}>
+                <span className="lib-wizard-num" aria-hidden="true">1</span>
+                <div className="lib-wizard-copy">
+                  <strong>Get a backup</strong>
+                  <p className="dim">
+                    Read the connected synth&apos;s memory, or load an existing <code>.syx</code> backup file.
+                  </p>
+                  <div className="lib-wizard-actions">
+                    <button
+                      type="button"
+                      className="lib-wizard-primary"
+                      disabled={!canRead}
+                      title={connected ? 'Capture every bank with read-only bulk SysEx requests' : 'Connect the synth to enable direct reading'}
+                      onClick={read?.onStart}
+                    >
+                      {readRunning ? 'Reading…' : 'Read from synth'}
+                    </button>
+                    <button type="button" className="lib-wizard-secondary" disabled={read?.busy} onClick={() => fileRef.current?.click()}>
+                      Load .syx file
+                    </button>
+                  </div>
+                  <p className="dim lib-wizard-hint">
+                    {connected
+                      ? 'Direct reading is read-only — no writes and no panel mode changes.'
+                      : 'Direct reading unlocks once the synth is connected above — a backup file works either way.'}
+                  </p>
+                  {read?.busy && !readRunning && (
+                    <p className="dim lib-wizard-hint">A backup is already running outside the librarian — wait for it to finish before starting another read.</p>
+                  )}
+                </div>
+              </li>
+              <li className={`lib-wizard-step${readRunning ? ' is-active' : readFailed ? ' has-error' : ''}`}>
+                <span className="lib-wizard-num" aria-hidden="true">2</span>
+                <div className="lib-wizard-copy">
+                  <strong>Browse the library</strong>
+                  <p className="dim">
+                    Programs, combinations, multis, drum kits, arp patterns and ext.control setups appear here as soon as the backup lands.
+                  </p>
+                  {readRunning && (
+                    <div className="lib-readstatus" role="status" aria-live="polite">
+                      <div className="lib-readstatus-top">
+                        <span>{activeStep ? `${activeStep.step}…` : 'Starting bulk read…'}</span>
+                        <span>{finishedSteps}/{totalSteps} sections</span>
+                      </div>
+                      <div className="lib-readmeter" aria-hidden="true"><span style={{ width: `${meterPct}%` }} /></div>
+                      <p className="dim">Bulk reads can take a few minutes. Nothing is written and the panel mode is left alone.</p>
+                      {readSteps.length > 0 && <ReadSteps steps={readSteps} />}
+                      {read?.onCancel && <button type="button" className="lib-readcancel" onClick={read.onCancel}>Cancel read</button>}
+                    </div>
+                  )}
+                  {readFailed && (
+                    <div className="lib-readstatus is-error" role="alert">
+                      <strong>The synth read did not finish</strong>
+                      <p>
+                        {read?.error ? `${read.error}. ` : ''}
+                        Retry <b>Read from synth</b> or load a <code>.syx</code> file instead.
+                      </p>
+                      {readSteps.length > 0 && <ReadSteps steps={readSteps} />}
+                    </div>
+                  )}
+                </div>
+              </li>
+            </ol>
             <input
               ref={fileRef}
               type="file"
@@ -167,7 +272,7 @@ export default function Librarian({ library, loading, error, warning, demoMode =
             />
           </>
         )}
-        {error && <p className="err">{error}</p>}
+        {error && <p className="err lib-wizard-error">{error}</p>}
         {warning && <p className="dim">{warning}</p>}
       </div>
     );

@@ -85,6 +85,8 @@ export default function App() {
   const [steps, setSteps] = useState<BackupStepProgress[]>([]);
   const [backup, setBackup] = useState<BackupResult | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  const [libraryReadStatus, setLibraryReadStatus] = useState<'idle' | 'running' | 'error'>('idle');
+  const [libraryReadError, setLibraryReadError] = useState('');
   const [editor, setEditor] = useState<PatchEditor | null>(null);
   const [perfCC, setPerfCC] = useState<Record<number, number>>({});
   const [arpCtl, setArpCtl] = useState<Record<string, number>>({});
@@ -848,9 +850,15 @@ export default function App() {
     arp6dTimerRef.current = setTimeout(flush, 25);
   };
 
-  const backupAll = async () => {
+  const backupAll = async (opts?: { forLibrary?: boolean }) => {
     if (!identity || backingUpRef.current) return;
     if (!openPorts()) return;
+    const forLibrary = opts?.forLibrary === true;
+    if (forLibrary) {
+      backupLib.beginUserLoad();
+      setLibraryReadStatus('running');
+      setLibraryReadError('');
+    }
     backingUpRef.current = true;
     backupLockLogRef.current = false;
     const releaseBackupHold = link.hold();
@@ -872,16 +880,31 @@ export default function App() {
         if (p.state === 'failed') say(`${p.step}: FAILED — ${p.error}`, 'err');
       }, { device: identity.model, signal: controller.signal });
       setBackup(result);
+      if (forLibrary) {
+        const loaded = backupLib.loadBytes(result.syx, 'synth', identity.model);
+        if (loaded) {
+          setLibraryReadStatus('idle');
+          toast(result.complete ? 'Librarian loaded from synth backup' : 'Librarian loaded — backup is partial', result.complete ? 'ok' : 'warn');
+        } else {
+          setLibraryReadStatus('error');
+          setLibraryReadError('The captured data could not be parsed as a microX/X50 backup');
+        }
+      }
       if (result.complete) {
         say(`backup complete: ${result.syx.length} bytes`, 'ok');
-        toast('Backup complete', 'ok');
+        if (!forLibrary) toast('Backup complete', 'ok');
       } else {
         say(`backup INCOMPLETE: ${result.problems.join('; ')}`, 'err');
-        toast('Backup incomplete — partial download available', 'warn');
+        if (!forLibrary) toast('Backup incomplete — partial download available', 'warn');
       }
     } catch (e) {
-      if ((e as Error).message === 'cancelled') say('backup cancelled', 'info');
-      else say(`backup failed: ${(e as Error).message}`, 'err');
+      const message = (e as Error).message;
+      if (message === 'cancelled') say('backup cancelled', 'info');
+      else say(`backup failed: ${message}`, 'err');
+      if (forLibrary) {
+        setLibraryReadStatus('error');
+        setLibraryReadError(message === 'cancelled' ? 'Read cancelled before the librarian received data' : message);
+      }
     } finally {
       releaseBackupHold();
       backupAbortRef.current = null;
@@ -1253,6 +1276,8 @@ export default function App() {
   };
 
   const loadLibraryFile = (file: File) => {
+    setLibraryReadStatus('idle');
+    setLibraryReadError('');
     if (demoActive) {
       if (!discardOk()) return;
       leaveDemo(true);
@@ -1431,6 +1456,14 @@ export default function App() {
           libraryWarning={backupLib.warning}
           demoMode={demoActive}
           onLoadLibrary={loadLibraryFile}
+          libraryRead={{
+            status: libraryReadStatus,
+            busy: backingUp,
+            error: libraryReadError,
+            steps: libraryReadStatus === 'idle' ? [] : steps,
+            onStart: identity ? () => void backupAll({ forLibrary: true }) : undefined,
+            onCancel: cancelBackup,
+          }}
           onOpenInEditor={guardedOpenInEditor}
           onSendToSynth={guardedSendToSynth}
           connected={!!identity}

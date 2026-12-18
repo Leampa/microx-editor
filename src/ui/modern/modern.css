@@ -79,13 +79,50 @@
 .fxslot-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; color: var(--dim); font-size: 11px; }
 .fxslot-head strong { color: var(--accent-text); text-transform: uppercase; letter-spacing: .06em; }
 .fx-params { grid-template-columns: repeat(auto-fill, minmax(min(158px, calc(50% - 5px)), 1fr)); }
-.lib-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0 4px; }
-.lib-empty-copy { max-width: 68ch; }
-.lib-empty-copy strong { display: block; margin-bottom: 4px; color: var(--mx-text); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
-.lib-empty-copy p { margin: 0; font-size: 12.5px; line-height: 1.5; }
-.lib-emptybtn { flex: 0 0 auto; border: 1px solid var(--mx-accent); border-radius: 7px; background: transparent; color: var(--mx-accent-text); padding: 7px 13px; font-size: 12px; font-weight: 750; cursor: pointer; }
-.lib-emptybtn:hover { background: color-mix(in srgb, var(--mx-accent) 10%, transparent); }
-@media (max-width: 700px) { .lib-empty { align-items: stretch; flex-direction: column; } .lib-emptybtn { align-self: flex-start; } }
+.lib-empty { padding: 9px 0 4px; }
+.lib-wizard-head { max-width: 74ch; }
+.lib-wizard-kicker { display: block; margin-bottom: 3px; color: var(--dim); font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.lib-wizard-head strong { display: block; margin-bottom: 4px; color: var(--mx-text); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.lib-wizard-head p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.lib-wizard-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.lib-wizard-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--edge2); border-radius: 10px; background: color-mix(in srgb, var(--panel2), transparent 48%); }
+.lib-wizard-step.is-active { border-color: color-mix(in srgb, var(--accent) 58%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+.lib-wizard-step.is-done { border-color: color-mix(in srgb, var(--ok) 44%, transparent); }
+.lib-wizard-step.has-error { border-color: color-mix(in srgb, var(--err) 52%, transparent); }
+.lib-wizard-num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 22px; border: 1px solid var(--edge2); border-radius: 50%; color: var(--dim); font-size: 11px; font-weight: 800; }
+.lib-wizard-step.is-active .lib-wizard-num { border-color: var(--accent); color: var(--accent-text); }
+.lib-wizard-step.is-done .lib-wizard-num { border-color: var(--ok); color: var(--ok); }
+.lib-wizard-copy { flex: 1; min-width: 0; }
+.lib-wizard-copy > strong { display: block; margin-bottom: 3px; font-size: 12.5px; }
+.lib-wizard-copy > p { margin: 0 0 9px; font-size: 11.5px; line-height: 1.45; }
+.lib-wizard-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 7px; }
+.lib-wizard-actions button { border-radius: 7px; padding: 6px 11px; font-size: 11.5px; font-weight: 750; cursor: pointer; }
+.lib-wizard-primary { border: 1px solid var(--mx-accent); background: color-mix(in srgb, var(--mx-accent) 12%, transparent); color: var(--mx-accent-text); }
+.lib-wizard-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mx-accent) 20%, transparent); }
+.lib-wizard-secondary { border: 1px solid var(--edge); background: transparent; color: var(--mx-text); }
+.lib-wizard-secondary:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+.lib-wizard-actions button:disabled { cursor: not-allowed; opacity: .48; }
+.lib-wizard-copy .lib-wizard-hint { margin: -2px 0 0; font-size: 10.5px; }
+.lib-wizard-error { max-width: 76ch; margin: 8px 0 0; font-size: 11.5px; }
+.lib-readstatus { margin-top: 8px; padding: 8px; border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, transparent); font-size: 11px; }
+.lib-readstatus.is-error { border-color: color-mix(in srgb, var(--err) 45%, transparent); background: color-mix(in srgb, var(--err) 7%, transparent); }
+.lib-readstatus.is-error strong { color: var(--err); }
+.lib-readstatus p { margin: 6px 0; line-height: 1.4; }
+.lib-readstatus-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 750; }
+.lib-readmeter { height: 5px; margin-top: 7px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--edge2) 70%, transparent); }
+.lib-readmeter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
+.lib-readsteps { max-height: 112px; overflow: auto; margin: 7px 0 0; padding: 0; list-style: none; border-top: 1px solid color-mix(in srgb, var(--edge2), transparent 35%); }
+.lib-readstep { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 5px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--edge2), transparent 62%); font-size: 10.5px; }
+.lib-readstep-icon { text-align: center; }
+.lib-readstep-done { color: var(--ok); }
+.lib-readstep-waiting, .lib-readstep-receiving { color: var(--accent2-text); }
+.lib-readstep-partial { color: var(--accent2-text); }
+.lib-readstep-failed { color: var(--err); }
+.lib-readcancel { margin-top: 7px; padding: 3px 8px; font-size: 10.5px; }
+@media (max-width: 760px) {
+  .lib-wizard-steps { grid-template-columns: 1fr; }
+  .lib-wizard-actions button { flex: 1 1 150px; }
+}
 .librarian .lib-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .lib-toolbar input:first-child { flex: 1; }
 .fileload:focus-within { outline: 2px solid var(--mx-focus-ring); outline-offset: 2px; }
